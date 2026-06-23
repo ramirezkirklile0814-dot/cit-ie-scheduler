@@ -1,0 +1,260 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { TIME_OPTIONS, THESIS_TRACKS, ACTIVITY_TYPES } from '../utils/time';
+import * as api from '../api/client';
+
+const EMPTY_FORM = {
+  date: '',
+  start_time: '',
+  end_time: '',
+  thesis_track: '',
+  activity_type: '',
+  teacher_id: '',
+  group_number: '',
+  session_name: '',
+};
+
+export default function EventForm({ event, faculty, onClose, onSave }) {
+  const [form, setForm] = useState(() =>
+    event
+      ? {
+          date: event.date,
+          start_time: String(event.start_time),
+          end_time: String(event.end_time),
+          thesis_track: event.thesis_track,
+          activity_type: event.activity_type,
+          teacher_id: String(event.teacher_id),
+          group_number: String(event.group_number),
+          session_name: event.session_name || '',
+        }
+      : EMPTY_FORM
+  );
+
+  const [conflict, setConflict] = useState(null);
+  const [checking, setChecking] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const debounceRef = useRef(null);
+
+  const runConflictCheck = useCallback(async (f) => {
+    const { date, start_time, end_time, teacher_id, group_number } = f;
+    if (!date || start_time === '' || end_time === '' || !teacher_id || !group_number) {
+      setConflict(null);
+      return;
+    }
+    if (Number(start_time) >= Number(end_time)) {
+      setConflict(null);
+      return;
+    }
+    setChecking(true);
+    try {
+      const result = await api.checkConflict({
+        date,
+        start_time: Number(start_time),
+        end_time: Number(end_time),
+        teacher_id: Number(teacher_id),
+        group_number: Number(group_number),
+        exclude_id: event?.id ?? null,
+      });
+      setConflict(result);
+    } catch {
+      setConflict(null);
+    } finally {
+      setChecking(false);
+    }
+  }, [event?.id]);
+
+  // Debounce conflict check on form changes
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => runConflictCheck(form), 450);
+    return () => clearTimeout(debounceRef.current);
+  }, [form, runConflictCheck]);
+
+  const set = (field, value) => setForm(prev => ({ ...prev, [field]: value }));
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const { date, start_time, end_time, thesis_track, activity_type, teacher_id, group_number } = form;
+    if (!date || start_time === '' || end_time === '' || !thesis_track || !activity_type || !teacher_id || !group_number) {
+      setError('Please fill in all required fields.');
+      return;
+    }
+    if (Number(start_time) >= Number(end_time)) {
+      setError('Start time must be before end time.');
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    try {
+      const payload = {
+        date,
+        start_time: Number(start_time),
+        end_time: Number(end_time),
+        thesis_track,
+        activity_type,
+        teacher_id: Number(teacher_id),
+        group_number: Number(group_number),
+        session_name: form.session_name || null,
+      };
+      if (event?.id) {
+        await api.updateEvent(event.id, payload);
+      } else {
+        await api.createEvent(payload);
+      }
+      onSave();
+    } catch (err) {
+      setError(err.message || 'Failed to save event.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const endTimeOptions = TIME_OPTIONS.filter(o => o.value > Number(form.start_time));
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto">
+        <div className="p-6">
+          <div className="flex justify-between items-center mb-5">
+            <h2 className="text-xl font-bold text-gray-800">
+              {event ? 'Edit Event' : 'Add New Event'}
+            </h2>
+            <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <Field label="Date *">
+              <input
+                type="date"
+                value={form.date}
+                onChange={e => set('date', e.target.value)}
+                className="input"
+                required
+              />
+            </Field>
+
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Start Time *">
+                <select value={form.start_time} onChange={e => set('start_time', e.target.value)} className="input" required>
+                  <option value="">--</option>
+                  {TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </Field>
+              <Field label="End Time *">
+                <select value={form.end_time} onChange={e => set('end_time', e.target.value)} className="input" required>
+                  <option value="">--</option>
+                  {endTimeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </Field>
+            </div>
+
+            <Field label="Thesis Track *">
+              <select value={form.thesis_track} onChange={e => set('thesis_track', e.target.value)} className="input" required>
+                <option value="">-- Select Track --</option>
+                {THESIS_TRACKS.map(t => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </Field>
+
+            <Field label="Activity Type *">
+              <select value={form.activity_type} onChange={e => set('activity_type', e.target.value)} className="input" required>
+                <option value="">-- Select Type --</option>
+                {ACTIVITY_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </Field>
+
+            <Field label="Teacher *">
+              <select value={form.teacher_id} onChange={e => set('teacher_id', e.target.value)} className="input" required>
+                <option value="">-- Select Teacher --</option>
+                {faculty.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </select>
+            </Field>
+
+            <Field label="Group Number *">
+              <select value={form.group_number} onChange={e => set('group_number', e.target.value)} className="input" required>
+                <option value="">-- Select Group --</option>
+                {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>Group {n}</option>)}
+              </select>
+            </Field>
+
+            <Field label="Session Name">
+              <input
+                type="text"
+                value={form.session_name}
+                onChange={e => set('session_name', e.target.value)}
+                placeholder="Optional description"
+                className="input"
+              />
+            </Field>
+
+            {/* Live Conflict Banner */}
+            <ConflictBanner conflict={conflict} checking={checking} />
+
+            {error && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">{error}</div>
+            )}
+
+            <div className="flex gap-3 pt-1">
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 text-sm hover:bg-gray-50 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50 transition"
+              >
+                {submitting ? 'Saving…' : event ? 'Update Event' : 'Add Event'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <style>{`.input { width: 100%; border: 1px solid #d1d5db; border-radius: 0.5rem; padding: 0.5rem 0.75rem; font-size: 0.875rem; outline: none; } .input:focus { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,0.2); }`}</style>
+    </div>
+  );
+}
+
+function Field({ label, children }) {
+  return (
+    <div>
+      <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+      {children}
+    </div>
+  );
+}
+
+function ConflictBanner({ conflict, checking }) {
+  if (checking) {
+    return (
+      <div className="p-3 bg-gray-50 border border-gray-200 rounded-lg text-gray-500 text-sm">
+        Checking for conflicts…
+      </div>
+    );
+  }
+  if (!conflict) return null;
+  if (!conflict.has_conflict) {
+    return (
+      <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-green-700 text-sm font-medium">
+        ✓ No conflicts detected
+      </div>
+    );
+  }
+  return (
+    <div className="p-3 bg-red-50 border border-red-300 rounded-lg">
+      <p className="text-red-700 text-sm font-semibold mb-1">
+        ⚠ Conflicts with {conflict.conflicts.length} existing event{conflict.conflicts.length > 1 ? 's' : ''}:
+      </p>
+      <ul className="space-y-1">
+        {conflict.conflicts.map(c => (
+          <li key={c.id} className="text-red-600 text-xs">
+            • {c.teacher_name} · {c.start_time_str}–{c.end_time_str} · {c.thesis_track} · Group {c.group_number}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

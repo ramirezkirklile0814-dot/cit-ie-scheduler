@@ -35,3 +35,11 @@ export const deleteEvent = (id) =>
 
 export const checkConflict = (data) =>
   fetchJson(`${BASE}/check-conflict`, { method: 'POST', body: JSON.stringify(data) });
+
+export const getClassSchedule = () => fetchJson(`${BASE}/class-schedule`);
+
+export const setClassSchedule = (thesisTrack, data) =>
+  fetchJson(`${BASE}/class-schedule/${encodeURIComponent(thesisTrack)}`, { method: 'PUT', body: JSON.stringify(data) });
+
+export const clearClassSchedule = (thesisTrack) =>
+  fetchJson(`${BASE}/class-schedule/${encodeURIComponent(thesisTrack)}`, { method: 'DELETE' });

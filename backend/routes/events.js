@@ -1,6 +1,9 @@
 const express = require('express');
 const router = express.Router();
-const { pool, findConflicts, formatEvent } = require('../db');
+const {
+  pool, findConflicts, formatEvent,
+  checkTimeWindow, checkWeeklyTypeLimit, sessionHasStarted,
+} = require('../db');
 
 async function withConflicts(event) {
   const conflicts = await findConflicts(
@@ -48,20 +51,35 @@ router.get('/', async (req, res) => {
 
 router.post('/', async (req, res) => {
   try {
-    const { date, start_time, end_time, thesis_track, activity_type, teacher_id, group_number, session_name } = req.body;
+    const { date, start_time, end_time, thesis_track, activity_type, teacher_id, group_number, session_name, notes, status } = req.body;
 
     if (!date || start_time == null || end_time == null || !thesis_track || !activity_type || !teacher_id || !group_number) {
       return res.status(400).json({ error: 'Missing required fields' });
     }
-    if (Number(start_time) >= Number(end_time)) {
+    const st = Number(start_time);
+    const et = Number(end_time);
+    if (st >= et) {
       return res.status(400).json({ error: 'start_time must be before end_time' });
     }
 
+    const windowError = await checkTimeWindow(activity_type, thesis_track, date, st, et);
+    if (windowError) return res.status(400).json({ error: windowError });
+
+    const weeklyLimitError = await checkWeeklyTypeLimit(date, activity_type, Number(teacher_id), Number(group_number), null);
+    if (weeklyLimitError) return res.status(400).json({ error: weeklyLimitError });
+
+    if ((notes || status) && !sessionHasStarted(date, st)) {
+      return res.status(400).json({ error: 'Notes and status can only be set once the session has started.' });
+    }
+    if (status && !['Done', 'No Show'].includes(status)) {
+      return res.status(400).json({ error: 'Status must be "Done" or "No Show"' });
+    }
+
     const { rows } = await pool.query(
-      `INSERT INTO events (date, start_time, end_time, thesis_track, activity_type, teacher_id, group_number, session_name)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-      [date, Number(start_time), Number(end_time), thesis_track, activity_type,
-       Number(teacher_id), Number(group_number), session_name || null]
+      `INSERT INTO events (date, start_time, end_time, thesis_track, activity_type, teacher_id, group_number, session_name, notes, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+      [date, st, et, thesis_track, activity_type,
+       Number(teacher_id), Number(group_number), session_name || null, notes || null, status || null]
     );
 
     const newId = rows[0].id;
@@ -79,23 +97,41 @@ router.post('/', async (req, res) => {
 router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { date, start_time, end_time, thesis_track, activity_type, teacher_id, group_number, session_name } = req.body;
+    const { date, start_time, end_time, thesis_track, activity_type, teacher_id, group_number, session_name, notes, status } = req.body;
 
     if (!date || start_time == null || end_time == null || !thesis_track || !activity_type || !teacher_id || !group_number) {
       return res.status(400).json({ error: 'Missing required fields' });
     }
-    if (Number(start_time) >= Number(end_time)) {
+    const st = Number(start_time);
+    const et = Number(end_time);
+    if (st >= et) {
       return res.status(400).json({ error: 'start_time must be before end_time' });
     }
 
-    const { rows: existing } = await pool.query('SELECT id FROM events WHERE id = $1', [id]);
+    const { rows: existing } = await pool.query('SELECT * FROM events WHERE id = $1', [id]);
     if (!existing.length) return res.status(404).json({ error: 'Event not found' });
+    const current = existing[0];
+
+    const windowError = await checkTimeWindow(activity_type, thesis_track, date, st, et);
+    if (windowError) return res.status(400).json({ error: windowError });
+
+    const weeklyLimitError = await checkWeeklyTypeLimit(date, activity_type, Number(teacher_id), Number(group_number), Number(id));
+    if (weeklyLimitError) return res.status(400).json({ error: weeklyLimitError });
+
+    const notesChanged = (notes || null) !== current.notes;
+    const statusChanged = (status || null) !== current.status;
+    if ((notesChanged || statusChanged) && !sessionHasStarted(current.date, Number(current.start_time))) {
+      return res.status(400).json({ error: 'Notes and status can only be edited once the session has started.' });
+    }
+    if (status && !['Done', 'No Show'].includes(status)) {
+      return res.status(400).json({ error: 'Status must be "Done" or "No Show"' });
+    }
 
     await pool.query(
       `UPDATE events SET date=$1, start_time=$2, end_time=$3, thesis_track=$4, activity_type=$5,
-        teacher_id=$6, group_number=$7, session_name=$8 WHERE id=$9`,
-      [date, Number(start_time), Number(end_time), thesis_track, activity_type,
-       Number(teacher_id), Number(group_number), session_name || null, Number(id)]
+        teacher_id=$6, group_number=$7, session_name=$8, notes=$9, status=$10 WHERE id=$11`,
+      [date, st, et, thesis_track, activity_type,
+       Number(teacher_id), Number(group_number), session_name || null, notes || null, status || null, Number(id)]
     );
 
     const { rows: updated } = await pool.query(

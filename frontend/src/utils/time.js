@@ -30,9 +30,21 @@ export const THESIS_TRACKS = [
   'Design Project', 'Capstone', 'Feasibility Study', 'OJT', 'Systems', 'IRP',
 ];
 
+// Alphabetical order
 export const ACTIVITY_TYPES = [
-  'Consultation', 'RPF Defense', 'Final Defense', 'Revalida',
+  'Consultation', 'Editing', 'Final Defense', 'RPF Defense', 'Revalida',
 ];
+
+// Consultation and Editing are the "dual-type" weekly-booked sessions:
+// flexible-time Consultation vs. fixed-time Editing, capped at one each per group per week.
+export const CONSULTATION_TYPES = ['Consultation', 'Editing'];
+export const CONSULTATION_WINDOW_START = 8 * 60; // 08:00
+export const CONSULTATION_WINDOW_END = 22 * 60; // 22:00
+
+// Alphabetical order
+export const STATUS_OPTIONS = ['Done', 'No Show'];
+
+export const DOW_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 export const TRACK_ABBR = {
   'Design Project': 'DP',

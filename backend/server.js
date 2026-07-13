@@ -42,6 +42,7 @@ initDb()
     app.use('/api/faculty', require('./routes/faculty'));
     app.use('/api/events', require('./routes/events'));
     app.use('/api/check-conflict', require('./routes/conflict'));
+    app.use('/api/class-schedule', require('./routes/classSchedule'));
     app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
     // Serve React app in production

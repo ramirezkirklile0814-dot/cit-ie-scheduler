@@ -221,6 +221,8 @@ function EventChip({ event, onClick }) {
       }`}
     >
       <div className="font-semibold truncate">
+        {event.status === 'Done' && '✓ '}
+        {event.status === 'No Show' && '✗ '}
         {event.start_time_str}–{event.end_time_str}
       </div>
       <div className="text-xs opacity-80 truncate">

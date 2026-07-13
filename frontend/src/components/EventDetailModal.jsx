@@ -29,6 +29,26 @@ export default function EventDetailModal({ event, onClose, onEdit, onDelete }) {
           <Row label="Time" value={`${event.start_time_str} – ${event.end_time_str}`} />
           <Row label="Group" value={`Group ${event.group_number}`} />
           {event.session_name && <Row label="Session" value={event.session_name} />}
+          {event.status && (
+            <Row
+              label="Status"
+              value={
+                <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${
+                  event.status === 'Done'
+                    ? 'bg-green-100 text-green-800 border-green-300'
+                    : 'bg-red-100 text-red-800 border-red-300'
+                }`}>
+                  {event.status}
+                </span>
+              }
+            />
+          )}
+          {event.notes && (
+            <div className="text-sm">
+              <span className="font-medium text-gray-500 block mb-1">Notes</span>
+              <p className="text-gray-800 whitespace-pre-wrap bg-gray-50 border border-gray-200 rounded-lg p-2 text-xs">{event.notes}</p>
+            </div>
+          )}
 
           {event.has_conflict && (
             <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-lg">

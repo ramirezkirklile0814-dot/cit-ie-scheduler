@@ -1,5 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { TIME_OPTIONS, THESIS_TRACKS, ACTIVITY_TYPES } from '../utils/time';
+import {
+  TIME_OPTIONS, THESIS_TRACKS, ACTIVITY_TYPES, STATUS_OPTIONS, DOW_NAMES,
+  CONSULTATION_WINDOW_START, CONSULTATION_WINDOW_END,
+} from '../utils/time';
 import * as api from '../api/client';
 
 const EMPTY_FORM = {
@@ -11,9 +14,18 @@ const EMPTY_FORM = {
   teacher_id: '',
   group_number: '',
   session_name: '',
+  notes: '',
+  status: '',
 };
 
-export default function EventForm({ event, faculty, onClose, onSave }) {
+function sessionHasStarted(date, startTime) {
+  if (!date || startTime === '' || startTime == null) return false;
+  const [y, m, d] = date.split('-').map(Number);
+  const sessionStart = new Date(y, m - 1, d, Math.floor(startTime / 60), startTime % 60);
+  return new Date() >= sessionStart;
+}
+
+export default function EventForm({ event, faculty, classSchedule = [], onClose, onSave }) {
   const [form, setForm] = useState(() =>
     event
       ? {
@@ -25,6 +37,8 @@ export default function EventForm({ event, faculty, onClose, onSave }) {
           teacher_id: String(event.teacher_id),
           group_number: String(event.group_number),
           session_name: event.session_name || '',
+          notes: event.notes || '',
+          status: event.status || '',
         }
       : EMPTY_FORM
   );
@@ -36,7 +50,7 @@ export default function EventForm({ event, faculty, onClose, onSave }) {
   const debounceRef = useRef(null);
 
   const runConflictCheck = useCallback(async (f) => {
-    const { date, start_time, end_time, teacher_id, group_number } = f;
+    const { date, start_time, end_time, teacher_id, group_number, activity_type, thesis_track } = f;
     if (!date || start_time === '' || end_time === '' || !teacher_id || !group_number) {
       setConflict(null);
       return;
@@ -53,6 +67,8 @@ export default function EventForm({ event, faculty, onClose, onSave }) {
         end_time: Number(end_time),
         teacher_id: Number(teacher_id),
         group_number: Number(group_number),
+        activity_type,
+        thesis_track,
         exclude_id: event?.id ?? null,
       });
       setConflict(result);
@@ -95,6 +111,8 @@ export default function EventForm({ event, faculty, onClose, onSave }) {
         teacher_id: Number(teacher_id),
         group_number: Number(group_number),
         session_name: form.session_name || null,
+        notes: form.notes || null,
+        status: form.status || null,
       };
       if (event?.id) {
         await api.updateEvent(event.id, payload);
@@ -109,7 +127,26 @@ export default function EventForm({ event, faculty, onClose, onSave }) {
     }
   };
 
-  const endTimeOptions = TIME_OPTIONS.filter(o => o.value > Number(form.start_time));
+  const editingClass = form.activity_type === 'Editing'
+    ? classSchedule.find(c => c.thesis_track === form.thesis_track && c.start_time != null)
+    : null;
+
+  let windowStart = null;
+  let windowEnd = null;
+  if (form.activity_type === 'Consultation') {
+    windowStart = CONSULTATION_WINDOW_START;
+    windowEnd = CONSULTATION_WINDOW_END;
+  } else if (editingClass) {
+    windowStart = editingClass.start_time;
+    windowEnd = editingClass.end_time;
+  }
+
+  const availableTimeOptions = windowStart != null
+    ? TIME_OPTIONS.filter(o => o.value >= windowStart && o.value <= windowEnd)
+    : TIME_OPTIONS;
+  const endTimeOptions = availableTimeOptions.filter(o => o.value > Number(form.start_time));
+
+  const postSessionLocked = !event || !sessionHasStarted(event.date, event.start_time);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
@@ -131,13 +168,24 @@ export default function EventForm({ event, faculty, onClose, onSave }) {
                 className="input"
                 required
               />
+              {form.activity_type === 'Editing' && form.thesis_track && (
+                editingClass ? (
+                  <p className="text-xs text-gray-500 mt-1">
+                    {form.thesis_track} meets {DOW_NAMES[editingClass.day_of_week]}s, {editingClass.start_time != null && TIME_OPTIONS.find(o => o.value === editingClass.start_time)?.label}–{TIME_OPTIONS.find(o => o.value === editingClass.end_time)?.label}.
+                  </p>
+                ) : (
+                  <p className="text-xs text-amber-600 mt-1">
+                    No class schedule set for {form.thesis_track} yet — set it in Class Schedule before booking.
+                  </p>
+                )
+              )}
             </Field>
 
             <div className="grid grid-cols-2 gap-3">
               <Field label="Start Time *">
                 <select value={form.start_time} onChange={e => set('start_time', e.target.value)} className="input" required>
                   <option value="">--</option>
-                  {TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  {availableTimeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </Field>
               <Field label="End Time *">
@@ -185,6 +233,36 @@ export default function EventForm({ event, faculty, onClose, onSave }) {
                 className="input"
               />
             </Field>
+
+            {event && (
+              <div className="border-t border-gray-100 pt-4 space-y-4">
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                  Post-Session
+                  {postSessionLocked && <span className="normal-case font-normal text-gray-400"> — unlocks once the session starts</span>}
+                </p>
+                <Field label="Status">
+                  <select
+                    value={form.status}
+                    onChange={e => set('status', e.target.value)}
+                    className="input"
+                    disabled={postSessionLocked}
+                  >
+                    <option value="">-- Not yet set --</option>
+                    {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </Field>
+                <Field label="Notes">
+                  <textarea
+                    value={form.notes}
+                    onChange={e => set('notes', e.target.value)}
+                    placeholder="Meeting minutes, feedback, next steps…"
+                    className="input"
+                    rows={3}
+                    disabled={postSessionLocked}
+                  />
+                </Field>
+              </div>
+            )}
 
             {/* Live Conflict Banner */}
             <ConflictBanner conflict={conflict} checking={checking} />
@@ -236,25 +314,38 @@ function ConflictBanner({ conflict, checking }) {
     );
   }
   if (!conflict) return null;
-  if (!conflict.has_conflict) {
+
+  const ruleError = conflict.window_error || conflict.weekly_limit_error;
+
+  if (!conflict.has_conflict && !ruleError) {
     return (
       <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-green-700 text-sm font-medium">
         ✓ No conflicts detected
       </div>
     );
   }
+
   return (
-    <div className="p-3 bg-red-50 border border-red-300 rounded-lg">
-      <p className="text-red-700 text-sm font-semibold mb-1">
-        ⚠ Conflicts with {conflict.conflicts.length} existing event{conflict.conflicts.length > 1 ? 's' : ''}:
-      </p>
-      <ul className="space-y-1">
-        {conflict.conflicts.map(c => (
-          <li key={c.id} className="text-red-600 text-xs">
-            • {c.teacher_name} · {c.start_time_str}–{c.end_time_str} · {c.thesis_track} · Group {c.group_number}
-          </li>
-        ))}
-      </ul>
+    <div className="space-y-2">
+      {ruleError && (
+        <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg text-amber-800 text-sm font-medium">
+          ⚠ {ruleError}
+        </div>
+      )}
+      {conflict.has_conflict && (
+        <div className="p-3 bg-red-50 border border-red-300 rounded-lg">
+          <p className="text-red-700 text-sm font-semibold mb-1">
+            ⚠ Conflicts with {conflict.conflicts.length} existing event{conflict.conflicts.length > 1 ? 's' : ''}:
+          </p>
+          <ul className="space-y-1">
+            {conflict.conflicts.map(c => (
+              <li key={c.id} className="text-red-600 text-xs">
+                • {c.teacher_name} · {c.start_time_str}–{c.end_time_str} · {c.thesis_track} · Group {c.group_number}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

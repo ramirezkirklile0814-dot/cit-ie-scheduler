@@ -163,6 +163,8 @@ export default function CalendarDashboard({ faculty, refreshKey, onEdit, onRefre
                                 : `${style.chip}`
                             }`}
                           >
+                            {ev.status === 'Done' && '✓ '}
+                            {ev.status === 'No Show' && '✗ '}
                             {ev.start_time_str} {ev.teacher_name.split(' ').at(-1)}
                           </div>
                         );

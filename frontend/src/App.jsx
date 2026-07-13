@@ -3,13 +3,16 @@ import { BrowserRouter as Router, Routes, Route, NavLink } from 'react-router-do
 import CalendarDashboard from './pages/CalendarDashboard';
 import ConsolidatedView from './pages/ConsolidatedView';
 import EventForm from './components/EventForm';
+import ClassScheduleSettings from './components/ClassScheduleSettings';
 import Login from './pages/Login';
 import * as api from './api/client';
 
 export default function App() {
   const [auth, setAuth] = useState(null); // null=checking, false=unauthed, true=authed
   const [faculty, setFaculty] = useState([]);
+  const [classSchedule, setClassSchedule] = useState([]);
   const [showForm, setShowForm] = useState(false);
+  const [showClassSchedule, setShowClassSchedule] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -20,11 +23,16 @@ export default function App() {
       .catch(() => setAuth(false));
   }, []);
 
+  const refreshClassSchedule = useCallback(() => {
+    api.getClassSchedule().then(setClassSchedule).catch(console.error);
+  }, []);
+
   useEffect(() => {
     if (auth) {
       api.getFaculty().then(setFaculty).catch(console.error);
+      refreshClassSchedule();
     }
-  }, [auth]);
+  }, [auth, refreshClassSchedule]);
 
   const handleEdit = useCallback((event) => {
     setEditingEvent(event);
@@ -105,6 +113,13 @@ export default function App() {
             {/* Actions */}
             <div className="ml-auto flex items-center gap-2">
               <button
+                onClick={() => setShowClassSchedule(true)}
+                className="px-3 py-2 text-sm text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
+                title="Set official class hours per Thesis Track"
+              >
+                Class Schedule
+              </button>
+              <button
                 onClick={() => { setEditingEvent(null); setShowForm(true); }}
                 className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 active:bg-blue-800 transition-colors flex items-center gap-1.5"
               >
@@ -155,8 +170,18 @@ export default function App() {
           <EventForm
             event={editingEvent}
             faculty={faculty}
+            classSchedule={classSchedule}
             onClose={handleClose}
             onSave={handleSave}
+          />
+        )}
+
+        {/* Class Schedule Settings Modal */}
+        {showClassSchedule && (
+          <ClassScheduleSettings
+            schedule={classSchedule}
+            onClose={() => setShowClassSchedule(false)}
+            onChange={refreshClassSchedule}
           />
         )}
       </div>

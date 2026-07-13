@@ -46,7 +46,7 @@ async function initDb() {
       start_time INTEGER NOT NULL,
       end_time INTEGER NOT NULL,
       thesis_track TEXT NOT NULL
-        CHECK(thesis_track IN ('Design Project','Capstone','Feasibility Study','OJT','Systems','IRP')),
+        CHECK(thesis_track IN ('Capstone','Design Project','Feasibility Study','IRP','OJT','Systems')),
       activity_type TEXT NOT NULL
         CHECK(activity_type IN ('Consultation','Editing','RPF Defense','Final Defense','Revalida')),
       teacher_id INTEGER NOT NULL REFERENCES faculty(id) ON DELETE CASCADE,
@@ -65,7 +65,7 @@ async function initDb() {
     -- One official weekly meeting block per Thesis Track, used to bound Editing sessions
     CREATE TABLE IF NOT EXISTS class_schedule (
       thesis_track TEXT PRIMARY KEY
-        CHECK(thesis_track IN ('Design Project','Capstone','Feasibility Study','OJT','Systems','IRP')),
+        CHECK(thesis_track IN ('Capstone','Design Project','Feasibility Study','IRP','OJT','Systems')),
       day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 0 AND 6),
       start_time INTEGER NOT NULL,
       end_time INTEGER NOT NULL,
@@ -230,7 +230,7 @@ function sessionHasStarted(date, startTime) {
   return new Date() >= sessionStart;
 }
 
-const THESIS_TRACKS = ['Design Project', 'Capstone', 'Feasibility Study', 'OJT', 'Systems', 'IRP'];
+const THESIS_TRACKS = ['Capstone', 'Design Project', 'Feasibility Study', 'IRP', 'OJT', 'Systems'];
 
 async function getClassSchedule() {
   const { rows } = await pool.query('SELECT thesis_track, day_of_week, start_time, end_time FROM class_schedule');

@@ -182,12 +182,12 @@ export default function CalendarDashboard({ faculty, refreshKey, onEdit, onRefre
           {/* Legend */}
           <div className="flex flex-wrap gap-3 mt-4 pt-4 border-t border-gray-100">
             {[
-              ['Design Project', 'bg-blue-100 text-blue-800 border-blue-300'],
               ['Capstone', 'bg-purple-100 text-purple-800 border-purple-300'],
+              ['Design Project', 'bg-blue-100 text-blue-800 border-blue-300'],
               ['Feasibility Study', 'bg-green-100 text-green-800 border-green-300'],
+              ['IRP', 'bg-rose-100 text-rose-800 border-rose-300'],
               ['OJT', 'bg-amber-100 text-amber-800 border-amber-300'],
               ['Systems', 'bg-cyan-100 text-cyan-800 border-cyan-300'],
-              ['IRP', 'bg-rose-100 text-rose-800 border-rose-300'],
             ].map(([label, cls]) => (
               <span key={label} className={`text-xs px-2 py-0.5 rounded-full border font-medium ${cls}`}>{label}</span>
             ))}

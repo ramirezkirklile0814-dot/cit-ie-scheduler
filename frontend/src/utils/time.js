@@ -26,8 +26,9 @@ export const TIME_OPTIONS = (() => {
   return opts;
 })();
 
+// Alphabetical order
 export const THESIS_TRACKS = [
-  'Design Project', 'Capstone', 'Feasibility Study', 'OJT', 'Systems', 'IRP',
+  'Capstone', 'Design Project', 'Feasibility Study', 'IRP', 'OJT', 'Systems',
 ];
 
 // Alphabetical order

@@ -97,12 +97,12 @@ export default function ConsolidatedView({ faculty, refreshKey, onEdit, onRefres
       {/* Legend */}
       <div className="flex flex-wrap gap-2 mb-4">
         {[
-          ['DP = Design Project', 'bg-blue-100 text-blue-800 border-blue-300'],
           ['Cap = Capstone', 'bg-purple-100 text-purple-800 border-purple-300'],
+          ['DP = Design Project', 'bg-blue-100 text-blue-800 border-blue-300'],
           ['FS = Feasibility Study', 'bg-green-100 text-green-800 border-green-300'],
+          ['IRP', 'bg-rose-100 text-rose-800 border-rose-300'],
           ['OJT', 'bg-amber-100 text-amber-800 border-amber-300'],
           ['Sys = Systems', 'bg-cyan-100 text-cyan-800 border-cyan-300'],
-          ['IRP', 'bg-rose-100 text-rose-800 border-rose-300'],
         ].map(([label, cls]) => (
           <span key={label} className={`text-xs px-2 py-0.5 rounded-full border ${cls}`}>{label}</span>
         ))}

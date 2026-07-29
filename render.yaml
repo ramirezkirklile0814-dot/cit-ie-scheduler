@@ -13,4 +13,4 @@ services:
         generateValue: true
       - key: APP_PASSWORD
         sync: false
-    autoDeploy: false
+    autoDeploy: true

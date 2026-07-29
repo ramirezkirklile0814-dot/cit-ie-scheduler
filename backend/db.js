@@ -224,6 +224,33 @@ async function checkWeeklyTypeLimit(date, activityType, teacherId, groupNumber, 
   return null;
 }
 
+// Any new event (whatever its own activity_type) is blocked if it overlaps, by
+// instructor + weekday + time, with an existing Editing-type event for that same
+// instructor — even on a different calendar date, as long as the weekday matches.
+// Editing entries are the only ones that create this recurring-weekday block;
+// no other activity_type participates on either side of this check.
+async function checkEditingBlockConflict(teacherId, date, startTime, endTime, excludeId) {
+  let sql = `
+    SELECT e.*, f.name AS teacher_name
+    FROM events e
+    JOIN faculty f ON e.teacher_id = f.id
+    WHERE e.teacher_id = $1
+      AND e.activity_type = 'Editing'
+      AND EXTRACT(DOW FROM e.date::date) = $2
+      AND e.start_time < $3
+      AND e.end_time > $4
+  `;
+  const params = [teacherId, dateToDayOfWeek(date), endTime, startTime];
+
+  if (excludeId != null) {
+    sql += ` AND e.id != $5`;
+    params.push(excludeId);
+  }
+
+  const { rows } = await pool.query(sql, params);
+  return rows.map(formatEvent);
+}
+
 function sessionHasStarted(date, startTime) {
   const [y, m, d] = date.split('-').map(Number);
   const sessionStart = new Date(y, m - 1, d, Math.floor(startTime / 60), startTime % 60);
@@ -257,7 +284,7 @@ async function deleteClassSchedule(thesisTrack) {
 
 module.exports = {
   pool, initDb, findConflicts, formatEvent, minutesToTime,
-  checkTimeWindow, checkWeeklyTypeLimit, sessionHasStarted,
+  checkTimeWindow, checkWeeklyTypeLimit, checkEditingBlockConflict, sessionHasStarted,
   getClassSchedule, upsertClassSchedule, deleteClassSchedule,
   CONSULTATION_TYPES, THESIS_TRACKS, DOW_NAMES,
 };

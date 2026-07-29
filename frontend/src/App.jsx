@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { BrowserRouter as Router, Routes, Route, NavLink } from 'react-router-dom';
 import CalendarDashboard from './pages/CalendarDashboard';
 import ConsolidatedView from './pages/ConsolidatedView';
+import EditingSchedule from './pages/EditingSchedule';
 import EventForm from './components/EventForm';
 import ClassScheduleSettings from './components/ClassScheduleSettings';
 import Login from './pages/Login';
@@ -108,6 +109,16 @@ export default function App() {
               >
                 Consolidated
               </NavLink>
+              <NavLink
+                to="/editing-schedule"
+                className={({ isActive }) =>
+                  `px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    isActive ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100'
+                  }`
+                }
+              >
+                Editing Schedule
+              </NavLink>
             </div>
 
             {/* Actions */}
@@ -161,6 +172,10 @@ export default function App() {
                   onRefresh={triggerRefresh}
                 />
               }
+            />
+            <Route
+              path="/editing-schedule"
+              element={<EditingSchedule faculty={faculty} />}
             />
           </Routes>
         </main>

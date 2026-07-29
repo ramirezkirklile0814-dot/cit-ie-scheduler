@@ -315,7 +315,7 @@ function ConflictBanner({ conflict, checking }) {
   }
   if (!conflict) return null;
 
-  const ruleError = conflict.window_error || conflict.weekly_limit_error;
+  const ruleError = conflict.window_error || conflict.weekly_limit_error || conflict.editing_block_error;
 
   if (!conflict.has_conflict && !ruleError) {
     return (

@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const {
   pool, findConflicts, formatEvent,
-  checkTimeWindow, checkWeeklyTypeLimit, sessionHasStarted,
+  checkTimeWindow, checkWeeklyTypeLimit, checkEditingBlockConflict, sessionHasStarted,
 } = require('../db');
 
 async function withConflicts(event) {
@@ -15,7 +15,7 @@ async function withConflicts(event) {
 
 router.get('/', async (req, res) => {
   try {
-    const { month, year, teacher_id } = req.query;
+    const { month, year, teacher_id, activity_type } = req.query;
 
     let sql = `
       SELECT e.*, f.name AS teacher_name
@@ -37,6 +37,11 @@ router.get('/', async (req, res) => {
     if (teacher_id) {
       sql += ` AND e.teacher_id = $${idx++}`;
       params.push(Number(teacher_id));
+    }
+
+    if (activity_type) {
+      sql += ` AND e.activity_type = $${idx++}`;
+      params.push(activity_type);
     }
 
     sql += ' ORDER BY e.date, e.start_time';
@@ -67,6 +72,12 @@ router.post('/', async (req, res) => {
 
     const weeklyLimitError = await checkWeeklyTypeLimit(date, activity_type, Number(teacher_id), Number(group_number), null);
     if (weeklyLimitError) return res.status(400).json({ error: weeklyLimitError });
+
+    const editingBlockConflicts = await checkEditingBlockConflict(Number(teacher_id), date, st, et, null);
+    if (editingBlockConflicts.length > 0) {
+      const c = editingBlockConflicts[0];
+      return res.status(400).json({ error: `Conflict: instructor has an editing block for ${c.thesis_track} at this time.` });
+    }
 
     if ((notes || status) && !sessionHasStarted(date, st)) {
       return res.status(400).json({ error: 'Notes and status can only be set once the session has started.' });
@@ -117,6 +128,12 @@ router.put('/:id', async (req, res) => {
 
     const weeklyLimitError = await checkWeeklyTypeLimit(date, activity_type, Number(teacher_id), Number(group_number), Number(id));
     if (weeklyLimitError) return res.status(400).json({ error: weeklyLimitError });
+
+    const editingBlockConflicts = await checkEditingBlockConflict(Number(teacher_id), date, st, et, Number(id));
+    if (editingBlockConflicts.length > 0) {
+      const c = editingBlockConflicts[0];
+      return res.status(400).json({ error: `Conflict: instructor has an editing block for ${c.thesis_track} at this time.` });
+    }
 
     const notesChanged = (notes || null) !== current.notes;
     const statusChanged = (status || null) !== current.status;

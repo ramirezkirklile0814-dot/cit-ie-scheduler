@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { findConflicts, checkTimeWindow, checkWeeklyTypeLimit } = require('../db');
+const { findConflicts, checkTimeWindow, checkWeeklyTypeLimit, checkEditingBlockConflict } = require('../db');
 
 router.post('/', async (req, res) => {
   try {
@@ -14,7 +14,7 @@ router.post('/', async (req, res) => {
     const et = Number(end_time);
 
     if (st >= et) {
-      return res.json({ has_conflict: false, conflicts: [], window_error: null, weekly_limit_error: null });
+      return res.json({ has_conflict: false, conflicts: [], window_error: null, weekly_limit_error: null, editing_block_error: null });
     }
 
     const excludeId = exclude_id != null ? Number(exclude_id) : null;
@@ -25,11 +25,17 @@ router.post('/', async (req, res) => {
       ? await checkWeeklyTypeLimit(date, activity_type, Number(teacher_id), Number(group_number), excludeId)
       : null;
 
+    const editingBlockConflicts = await checkEditingBlockConflict(Number(teacher_id), date, st, et, excludeId);
+    const editingBlockError = editingBlockConflicts.length > 0
+      ? `Conflict: instructor has an editing block for ${editingBlockConflicts[0].thesis_track} at this time.`
+      : null;
+
     res.json({
       has_conflict: conflicts.length > 0,
       conflicts,
       window_error: windowError,
       weekly_limit_error: weeklyLimitError,
+      editing_block_error: editingBlockError,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

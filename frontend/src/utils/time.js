@@ -45,8 +45,6 @@ export const CONSULTATION_WINDOW_END = 22 * 60; // 22:00
 // Alphabetical order
 export const STATUS_OPTIONS = ['Done', 'No Show'];
 
-export const DOW_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
 // Sent as group_number when the user wants a fresh group code auto-assigned server-side
 export const NEW_GROUP_SENTINEL = '__new__';
 

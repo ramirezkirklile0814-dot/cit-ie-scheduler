@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  TIME_OPTIONS, THESIS_TRACKS, ACTIVITY_TYPES, STATUS_OPTIONS, DOW_NAMES, NEW_GROUP_SENTINEL,
+  TIME_OPTIONS, THESIS_TRACKS, ACTIVITY_TYPES, STATUS_OPTIONS, NEW_GROUP_SENTINEL,
   CONSULTATION_WINDOW_START, CONSULTATION_WINDOW_END,
 } from '../utils/time';
 import * as api from '../api/client';
@@ -189,7 +189,7 @@ export default function EventForm({ event, faculty, classSchedule = [], onClose,
               {form.activity_type === 'Editing' && form.thesis_track && form.teacher_id && (
                 editingClass ? (
                   <p className="text-xs text-gray-500 mt-1">
-                    Meets {DOW_NAMES[editingClass.day_of_week]}s, {TIME_OPTIONS.find(o => o.value === editingClass.start_time)?.label}–{TIME_OPTIONS.find(o => o.value === editingClass.end_time)?.label}
+                    Available daily, {TIME_OPTIONS.find(o => o.value === editingClass.start_time)?.label}–{TIME_OPTIONS.find(o => o.value === editingClass.end_time)?.label}
                     {' '}({editingClass.start_date} to {editingClass.end_date}).
                   </p>
                 ) : (

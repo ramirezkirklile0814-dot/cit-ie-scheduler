@@ -32,7 +32,6 @@ const CONSULTATION_TYPES = ['Consultation', 'Editing'];
 const CONSULTATION_WINDOW_START = 8 * 60; // 08:00
 const CONSULTATION_WINDOW_END = 22 * 60; // 22:00
 const THESIS_TRACKS = ['Capstone', 'Design Project', 'Feasibility Study', 'IRP', 'OJT', 'Systems'];
-const DOW_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 async function initDb() {
   await pool.query(`
@@ -106,7 +105,6 @@ async function initDb() {
       teacher_id INTEGER NOT NULL REFERENCES faculty(id) ON DELETE CASCADE,
       thesis_track TEXT NOT NULL
         CHECK(thesis_track IN ('Capstone','Design Project','Feasibility Study','IRP','OJT','Systems')),
-      day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 0 AND 6),
       start_time INTEGER NOT NULL,
       end_time INTEGER NOT NULL,
       start_date TEXT NOT NULL,
@@ -116,6 +114,9 @@ async function initDb() {
     );
     CREATE INDEX IF NOT EXISTS idx_class_schedule_teacher ON class_schedule(teacher_id);
   `);
+  // The schedule now applies every day of the week within its date range, rather than
+  // one specific weekday — day_of_week is no longer part of the model.
+  await pool.query(`ALTER TABLE class_schedule DROP COLUMN IF EXISTS day_of_week`);
 
   const { rows } = await pool.query('SELECT COUNT(*) AS count FROM faculty');
   if (Number(rows[0].count) === 0) {
@@ -183,14 +184,10 @@ async function findConflicts(date, startTime, endTime, teacherId, groupNumber, e
   return rows.map(formatEvent);
 }
 
-function dateToDayOfWeek(date) {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(y, m - 1, d).getDay();
-}
-
 // Consultation: flexible, but must fall within the 8:00 AM - 10:00 PM window.
-// Editing: fixed to this instructor's official class hours for the track, within
-// whichever of their class_schedule entries is active (date-range-wise) on this date.
+// Editing: fixed to this instructor's official class hours for the track, on any day of
+// the week, within whichever of their class_schedule entries is active (date-range-wise)
+// on this date.
 async function checkTimeWindow(activityType, thesisTrack, teacherId, date, startTime, endTime) {
   if (activityType === 'Consultation') {
     if (startTime < CONSULTATION_WINDOW_START || endTime > CONSULTATION_WINDOW_END) {
@@ -201,7 +198,7 @@ async function checkTimeWindow(activityType, thesisTrack, teacherId, date, start
 
   if (activityType === 'Editing') {
     const { rows } = await pool.query(
-      `SELECT day_of_week, start_time, end_time, start_date, end_date FROM class_schedule
+      `SELECT start_time, end_time, start_date, end_date FROM class_schedule
        WHERE teacher_id = $1 AND thesis_track = $2`,
       [teacherId, thesisTrack]
     );
@@ -214,15 +211,10 @@ async function checkTimeWindow(activityType, thesisTrack, teacherId, date, start
       return `This instructor's ${thesisTrack} class schedule doesn't cover ${date}. Check the date range in Class Schedule settings.`;
     }
 
-    const dow = dateToDayOfWeek(date);
-    const onDay = active.find(r => r.day_of_week === dow);
-    if (!onDay) {
-      const days = [...new Set(active.map(r => DOW_NAMES[r.day_of_week]))].join('/');
-      return `Editing sessions for this instructor's ${thesisTrack} can only be booked on ${days} (the class's scheduled day).`;
-    }
-
-    if (startTime < onDay.start_time || endTime > onDay.end_time) {
-      return `Editing sessions for this instructor's ${thesisTrack} must fall within the class's scheduled hours (${minutesToTime(onDay.start_time)}–${minutesToTime(onDay.end_time)}).`;
+    const inWindow = active.find(r => startTime >= r.start_time && endTime <= r.end_time);
+    if (!inWindow) {
+      const windows = [...new Set(active.map(r => `${minutesToTime(r.start_time)}–${minutesToTime(r.end_time)}`))].join(', ');
+      return `Editing sessions for this instructor's ${thesisTrack} must fall within the class's scheduled hours (${windows}).`;
     }
     return null;
   }
@@ -260,27 +252,25 @@ async function checkWeeklyTypeLimit(date, activityType, teacherId, groupNumber, 
 }
 
 // Any new event (whatever its own activity_type) is blocked if it overlaps, by
-// instructor + weekday + time, with a Class Schedule entry that's active (date-range-wise)
-// on the new event's date. Class Schedule is the single source of recurring editing blocks.
+// instructor + time, with a Class Schedule entry that's active (date-range-wise) on the
+// new event's date — the schedule now applies every day of the week within that range.
 // Exception: an Editing booking for the SAME track as the schedule entry isn't a conflict
 // against it — that's the legitimate booking the schedule window exists to allow (its own
-// day/date-range/time fit is already enforced separately by checkTimeWindow).
+// date-range/time fit is already enforced separately by checkTimeWindow).
 async function checkEditingBlockConflict(teacherId, date, startTime, endTime, activityType, thesisTrack) {
-  const dow = dateToDayOfWeek(date);
   let sql = `
     SELECT cs.*, f.name AS teacher_name
     FROM class_schedule cs
     JOIN faculty f ON cs.teacher_id = f.id
     WHERE cs.teacher_id = $1
-      AND cs.day_of_week = $2
-      AND cs.start_date <= $3 AND cs.end_date >= $3
-      AND cs.start_time < $4
-      AND cs.end_time > $5
+      AND cs.start_date <= $2 AND cs.end_date >= $2
+      AND cs.start_time < $3
+      AND cs.end_time > $4
   `;
-  const params = [teacherId, dow, date, endTime, startTime];
+  const params = [teacherId, date, endTime, startTime];
 
   if (activityType === 'Editing' && thesisTrack) {
-    sql += ` AND cs.thesis_track != $6`;
+    sql += ` AND cs.thesis_track != $5`;
     params.push(thesisTrack);
   }
 
@@ -344,25 +334,25 @@ async function getClassSchedule() {
     SELECT cs.*, f.name AS teacher_name
     FROM class_schedule cs
     JOIN faculty f ON cs.teacher_id = f.id
-    ORDER BY cs.thesis_track, f.last_name, cs.day_of_week
+    ORDER BY cs.thesis_track, f.last_name, cs.start_date
   `);
   return rows;
 }
 
-async function createClassSchedule({ teacher_id, thesis_track, day_of_week, start_time, end_time, start_date, end_date }) {
+async function createClassSchedule({ teacher_id, thesis_track, start_time, end_time, start_date, end_date }) {
   const { rows } = await pool.query(
-    `INSERT INTO class_schedule (teacher_id, thesis_track, day_of_week, start_time, end_time, start_date, end_date)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-    [teacher_id, thesis_track, day_of_week, start_time, end_time, start_date, end_date]
+    `INSERT INTO class_schedule (teacher_id, thesis_track, start_time, end_time, start_date, end_date)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+    [teacher_id, thesis_track, start_time, end_time, start_date, end_date]
   );
   return rows[0];
 }
 
-async function updateClassSchedule(id, { teacher_id, thesis_track, day_of_week, start_time, end_time, start_date, end_date }) {
+async function updateClassSchedule(id, { teacher_id, thesis_track, start_time, end_time, start_date, end_date }) {
   const { rows } = await pool.query(
-    `UPDATE class_schedule SET teacher_id=$1, thesis_track=$2, day_of_week=$3, start_time=$4, end_time=$5, start_date=$6, end_date=$7
-     WHERE id=$8 RETURNING *`,
-    [teacher_id, thesis_track, day_of_week, start_time, end_time, start_date, end_date, id]
+    `UPDATE class_schedule SET teacher_id=$1, thesis_track=$2, start_time=$3, end_time=$4, start_date=$5, end_date=$6
+     WHERE id=$7 RETURNING *`,
+    [teacher_id, thesis_track, start_time, end_time, start_date, end_date, id]
   );
   return rows[0];
 }
@@ -376,5 +366,5 @@ module.exports = {
   checkTimeWindow, checkWeeklyTypeLimit, checkEditingBlockConflict, sessionHasStarted,
   getClassSchedule, createClassSchedule, updateClassSchedule, deleteClassScheduleById,
   getNextGroupCode, getExistingGroupCodes,
-  CONSULTATION_TYPES, THESIS_TRACKS, DOW_NAMES,
+  CONSULTATION_TYPES, THESIS_TRACKS,
 };

@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { TIME_OPTIONS, DOW_NAMES, THESIS_TRACKS } from '../utils/time';
+import { TIME_OPTIONS, THESIS_TRACKS } from '../utils/time';
 import * as api from '../api/client';
 
 const EMPTY_FORM = {
-  teacher_id: '', thesis_track: '', day_of_week: '',
+  teacher_id: '', thesis_track: '',
   start_time: '', end_time: '', start_date: '', end_date: '',
 };
 
@@ -25,7 +25,6 @@ export default function ClassScheduleSettings({ schedule, faculty, onClose, onCh
     setForm({
       teacher_id: String(entry.teacher_id),
       thesis_track: entry.thesis_track,
-      day_of_week: String(entry.day_of_week),
       start_time: String(entry.start_time),
       end_time: String(entry.end_time),
       start_date: entry.start_date,
@@ -42,8 +41,8 @@ export default function ClassScheduleSettings({ schedule, faculty, onClose, onCh
   };
 
   const handleSave = async () => {
-    const { teacher_id, thesis_track, day_of_week, start_time, end_time, start_date, end_date } = form;
-    if (!teacher_id || !thesis_track || day_of_week === '' || start_time === '' || end_time === '' || !start_date || !end_date) {
+    const { teacher_id, thesis_track, start_time, end_time, start_date, end_date } = form;
+    if (!teacher_id || !thesis_track || start_time === '' || end_time === '' || !start_date || !end_date) {
       setError('Please fill in all fields.');
       return;
     }
@@ -61,7 +60,6 @@ export default function ClassScheduleSettings({ schedule, faculty, onClose, onCh
       const payload = {
         teacher_id: Number(teacher_id),
         thesis_track,
-        day_of_week: Number(day_of_week),
         start_time: Number(start_time),
         end_time: Number(end_time),
         start_date,
@@ -102,9 +100,9 @@ export default function ClassScheduleSettings({ schedule, faculty, onClose, onCh
             <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
           </div>
           <p className="text-sm text-gray-500 mb-5">
-            Each instructor's official weekly class meeting time per track, with a semester date range.
-            Editing sessions can only be booked within these hours, and this schedule also blocks other
-            bookings for that instructor at overlapping times.
+            Each instructor's official class hours per track, applying every day of the week within a
+            semester date range. Editing sessions can only be booked within these hours, and this schedule
+            also blocks other bookings for that instructor at overlapping times.
           </p>
 
           <div className="space-y-2 mb-4">
@@ -116,7 +114,7 @@ export default function ClassScheduleSettings({ schedule, faculty, onClose, onCh
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-gray-800">{entry.thesis_track} — {entry.teacher_name}</div>
                   <div className="text-xs text-gray-500 mt-0.5">
-                    {DOW_NAMES[entry.day_of_week]}s, {TIME_OPTIONS.find(o => o.value === entry.start_time)?.label}–{TIME_OPTIONS.find(o => o.value === entry.end_time)?.label}
+                    Daily, {TIME_OPTIONS.find(o => o.value === entry.start_time)?.label}–{TIME_OPTIONS.find(o => o.value === entry.end_time)?.label}
                     {' · '}{entry.start_date} to {entry.end_date}
                   </div>
                 </div>
@@ -141,11 +139,7 @@ export default function ClassScheduleSettings({ schedule, faculty, onClose, onCh
                   {faculty.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </select>
               </div>
-              <div className="grid grid-cols-3 gap-3">
-                <select value={form.day_of_week} onChange={e => set('day_of_week', e.target.value)} className="cs-input">
-                  <option value="">Day --</option>
-                  {DOW_NAMES.map((d, i) => <option key={d} value={i}>{d}</option>)}
-                </select>
+              <div className="grid grid-cols-2 gap-3">
                 <select value={form.start_time} onChange={e => set('start_time', e.target.value)} className="cs-input">
                   <option value="">Start --</option>
                   {TIME_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}

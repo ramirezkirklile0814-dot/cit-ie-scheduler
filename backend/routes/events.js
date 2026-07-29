@@ -3,7 +3,10 @@ const router = express.Router();
 const {
   pool, findConflicts, formatEvent,
   checkTimeWindow, checkWeeklyTypeLimit, checkEditingBlockConflict, sessionHasStarted,
+  getNextGroupCode,
 } = require('../db');
+
+const NEW_GROUP_SENTINEL = '__new__';
 
 async function withConflicts(event) {
   const conflicts = await findConflicts(
@@ -11,6 +14,13 @@ async function withConflicts(event) {
     event.teacher_id, event.group_number, event.id
   );
   return { ...formatEvent(event), has_conflict: conflicts.length > 0, conflicts };
+}
+
+async function resolveGroupNumber(groupNumber, teacherId, thesisTrack) {
+  if (groupNumber === NEW_GROUP_SENTINEL) {
+    return getNextGroupCode(teacherId, thesisTrack);
+  }
+  return groupNumber;
 }
 
 router.get('/', async (req, res) => {
@@ -66,14 +76,17 @@ router.post('/', async (req, res) => {
     if (st >= et) {
       return res.status(400).json({ error: 'start_time must be before end_time' });
     }
+    const teacherId = Number(teacher_id);
 
-    const windowError = await checkTimeWindow(activity_type, thesis_track, date, st, et);
+    const windowError = await checkTimeWindow(activity_type, thesis_track, teacherId, date, st, et);
     if (windowError) return res.status(400).json({ error: windowError });
 
-    const weeklyLimitError = await checkWeeklyTypeLimit(date, activity_type, Number(teacher_id), Number(group_number), null);
+    const resolvedGroup = await resolveGroupNumber(group_number, teacherId, thesis_track);
+
+    const weeklyLimitError = await checkWeeklyTypeLimit(date, activity_type, teacherId, resolvedGroup, null);
     if (weeklyLimitError) return res.status(400).json({ error: weeklyLimitError });
 
-    const editingBlockConflicts = await checkEditingBlockConflict(Number(teacher_id), date, st, et, null);
+    const editingBlockConflicts = await checkEditingBlockConflict(teacherId, date, st, et, activity_type, thesis_track);
     if (editingBlockConflicts.length > 0) {
       const c = editingBlockConflicts[0];
       return res.status(400).json({ error: `Conflict: instructor has an editing block for ${c.thesis_track} at this time.` });
@@ -90,7 +103,7 @@ router.post('/', async (req, res) => {
       `INSERT INTO events (date, start_time, end_time, thesis_track, activity_type, teacher_id, group_number, session_name, notes, status)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
       [date, st, et, thesis_track, activity_type,
-       Number(teacher_id), Number(group_number), session_name || null, notes || null, status || null]
+       teacherId, resolvedGroup, session_name || null, notes || null, status || null]
     );
 
     const newId = rows[0].id;
@@ -118,18 +131,21 @@ router.put('/:id', async (req, res) => {
     if (st >= et) {
       return res.status(400).json({ error: 'start_time must be before end_time' });
     }
+    const teacherId = Number(teacher_id);
 
     const { rows: existing } = await pool.query('SELECT * FROM events WHERE id = $1', [id]);
     if (!existing.length) return res.status(404).json({ error: 'Event not found' });
     const current = existing[0];
 
-    const windowError = await checkTimeWindow(activity_type, thesis_track, date, st, et);
+    const windowError = await checkTimeWindow(activity_type, thesis_track, teacherId, date, st, et);
     if (windowError) return res.status(400).json({ error: windowError });
 
-    const weeklyLimitError = await checkWeeklyTypeLimit(date, activity_type, Number(teacher_id), Number(group_number), Number(id));
+    const resolvedGroup = await resolveGroupNumber(group_number, teacherId, thesis_track);
+
+    const weeklyLimitError = await checkWeeklyTypeLimit(date, activity_type, teacherId, resolvedGroup, Number(id));
     if (weeklyLimitError) return res.status(400).json({ error: weeklyLimitError });
 
-    const editingBlockConflicts = await checkEditingBlockConflict(Number(teacher_id), date, st, et, Number(id));
+    const editingBlockConflicts = await checkEditingBlockConflict(teacherId, date, st, et, activity_type, thesis_track);
     if (editingBlockConflicts.length > 0) {
       const c = editingBlockConflicts[0];
       return res.status(400).json({ error: `Conflict: instructor has an editing block for ${c.thesis_track} at this time.` });
@@ -148,7 +164,7 @@ router.put('/:id', async (req, res) => {
       `UPDATE events SET date=$1, start_time=$2, end_time=$3, thesis_track=$4, activity_type=$5,
         teacher_id=$6, group_number=$7, session_name=$8, notes=$9, status=$10 WHERE id=$11`,
       [date, st, et, thesis_track, activity_type,
-       Number(teacher_id), Number(group_number), session_name || null, notes || null, status || null, Number(id)]
+       teacherId, resolvedGroup, session_name || null, notes || null, status || null, Number(id)]
     );
 
     const { rows: updated } = await pool.query(

@@ -31,6 +31,8 @@ const FACULTY_SEED = [
 const CONSULTATION_TYPES = ['Consultation', 'Editing'];
 const CONSULTATION_WINDOW_START = 8 * 60; // 08:00
 const CONSULTATION_WINDOW_END = 22 * 60; // 22:00
+const THESIS_TRACKS = ['Capstone', 'Design Project', 'Feasibility Study', 'IRP', 'OJT', 'Systems'];
+const DOW_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 async function initDb() {
   await pool.query(`
@@ -50,7 +52,7 @@ async function initDb() {
       activity_type TEXT NOT NULL
         CHECK(activity_type IN ('Consultation','Editing','RPF Defense','Final Defense','Revalida')),
       teacher_id INTEGER NOT NULL REFERENCES faculty(id) ON DELETE CASCADE,
-      group_number INTEGER NOT NULL CHECK(group_number BETWEEN 1 AND 5),
+      group_number TEXT NOT NULL,
       session_name TEXT,
       notes TEXT,
       status TEXT CHECK(status IN ('Done','No Show')),
@@ -61,16 +63,6 @@ async function initDb() {
     CREATE INDEX IF NOT EXISTS idx_events_date ON events(date);
     CREATE INDEX IF NOT EXISTS idx_events_teacher ON events(teacher_id);
     CREATE INDEX IF NOT EXISTS idx_events_date_teacher ON events(date, teacher_id);
-
-    -- One official weekly meeting block per Thesis Track, used to bound Editing sessions
-    CREATE TABLE IF NOT EXISTS class_schedule (
-      thesis_track TEXT PRIMARY KEY
-        CHECK(thesis_track IN ('Capstone','Design Project','Feasibility Study','IRP','OJT','Systems')),
-      day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 0 AND 6),
-      start_time INTEGER NOT NULL,
-      end_time INTEGER NOT NULL,
-      CHECK(start_time < end_time)
-    );
   `);
 
   // Additive migrations for databases created before these columns existed
@@ -78,6 +70,11 @@ async function initDb() {
   await pool.query(`ALTER TABLE faculty ADD COLUMN IF NOT EXISTS first_name TEXT`);
   await pool.query(`ALTER TABLE events ADD COLUMN IF NOT EXISTS notes TEXT`);
   await pool.query(`ALTER TABLE events ADD COLUMN IF NOT EXISTS status TEXT`);
+
+  // group_number used to be an INTEGER capped 1-5; it's now a generated
+  // [TrackInitial][AdviserInitials][sequence] code (e.g. "CKLAR1") with no cap.
+  await pool.query(`ALTER TABLE events DROP CONSTRAINT IF EXISTS events_group_number_check`);
+  await pool.query(`ALTER TABLE events ALTER COLUMN group_number TYPE TEXT USING group_number::TEXT`);
 
   await pool.query(`
     DO $$ BEGIN
@@ -89,6 +86,35 @@ async function initDb() {
   await pool.query(`
     ALTER TABLE events ADD CONSTRAINT events_activity_type_check
       CHECK(activity_type IN ('Consultation','Editing','RPF Defense','Final Defense','Revalida'))
+  `);
+
+  // class_schedule used to be one row per Thesis Track (no instructor, no date range).
+  // It's now instructor-scoped with a start/end date, and also serves as the source
+  // for the recurring editing-block conflict check. Old-shape rows can't be reconciled
+  // automatically (no instructor to attribute them to), so they're preserved aside
+  // rather than dropped.
+  const { rows: hasTeacherCol } = await pool.query(`
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'class_schedule' AND column_name = 'teacher_id'
+  `);
+  if (!hasTeacherCol.length) {
+    await pool.query(`ALTER TABLE IF EXISTS class_schedule RENAME TO class_schedule_legacy`);
+  }
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS class_schedule (
+      id SERIAL PRIMARY KEY,
+      teacher_id INTEGER NOT NULL REFERENCES faculty(id) ON DELETE CASCADE,
+      thesis_track TEXT NOT NULL
+        CHECK(thesis_track IN ('Capstone','Design Project','Feasibility Study','IRP','OJT','Systems')),
+      day_of_week INTEGER NOT NULL CHECK(day_of_week BETWEEN 0 AND 6),
+      start_time INTEGER NOT NULL,
+      end_time INTEGER NOT NULL,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      CHECK(start_time < end_time),
+      CHECK(start_date <= end_date)
+    );
+    CREATE INDEX IF NOT EXISTS idx_class_schedule_teacher ON class_schedule(teacher_id);
   `);
 
   const { rows } = await pool.query('SELECT COUNT(*) AS count FROM faculty');
@@ -157,16 +183,15 @@ async function findConflicts(date, startTime, endTime, teacherId, groupNumber, e
   return rows.map(formatEvent);
 }
 
-const DOW_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
 function dateToDayOfWeek(date) {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(y, m - 1, d).getDay();
 }
 
 // Consultation: flexible, but must fall within the 8:00 AM - 10:00 PM window.
-// Editing: fixed to the Thesis Track's official class hours (see class_schedule).
-async function checkTimeWindow(activityType, thesisTrack, date, startTime, endTime) {
+// Editing: fixed to this instructor's official class hours for the track, within
+// whichever of their class_schedule entries is active (date-range-wise) on this date.
+async function checkTimeWindow(activityType, thesisTrack, teacherId, date, startTime, endTime) {
   if (activityType === 'Consultation') {
     if (startTime < CONSULTATION_WINDOW_START || endTime > CONSULTATION_WINDOW_END) {
       return 'Consultation sessions must be scheduled between 8:00 AM and 10:00 PM.';
@@ -176,18 +201,28 @@ async function checkTimeWindow(activityType, thesisTrack, date, startTime, endTi
 
   if (activityType === 'Editing') {
     const { rows } = await pool.query(
-      'SELECT day_of_week, start_time, end_time FROM class_schedule WHERE thesis_track = $1',
-      [thesisTrack]
+      `SELECT day_of_week, start_time, end_time, start_date, end_date FROM class_schedule
+       WHERE teacher_id = $1 AND thesis_track = $2`,
+      [teacherId, thesisTrack]
     );
     if (!rows.length) {
-      return `No class schedule is set up for ${thesisTrack} yet. Set its official class hours in Class Schedule settings before booking an Editing session.`;
+      return `No class schedule is set up for this instructor's ${thesisTrack} yet. Set it up in Class Schedule settings before booking an Editing session.`;
     }
-    const cls = rows[0];
-    if (dateToDayOfWeek(date) !== cls.day_of_week) {
-      return `Editing sessions for ${thesisTrack} can only be booked on ${DOW_NAMES[cls.day_of_week]}s (the class's scheduled day).`;
+
+    const active = rows.filter(r => date >= r.start_date && date <= r.end_date);
+    if (!active.length) {
+      return `This instructor's ${thesisTrack} class schedule doesn't cover ${date}. Check the date range in Class Schedule settings.`;
     }
-    if (startTime < cls.start_time || endTime > cls.end_time) {
-      return `Editing sessions for ${thesisTrack} must fall within the class's scheduled hours (${minutesToTime(cls.start_time)}–${minutesToTime(cls.end_time)}).`;
+
+    const dow = dateToDayOfWeek(date);
+    const onDay = active.find(r => r.day_of_week === dow);
+    if (!onDay) {
+      const days = [...new Set(active.map(r => DOW_NAMES[r.day_of_week]))].join('/');
+      return `Editing sessions for this instructor's ${thesisTrack} can only be booked on ${days} (the class's scheduled day).`;
+    }
+
+    if (startTime < onDay.start_time || endTime > onDay.end_time) {
+      return `Editing sessions for this instructor's ${thesisTrack} must fall within the class's scheduled hours (${minutesToTime(onDay.start_time)}–${minutesToTime(onDay.end_time)}).`;
     }
     return null;
   }
@@ -225,30 +260,32 @@ async function checkWeeklyTypeLimit(date, activityType, teacherId, groupNumber, 
 }
 
 // Any new event (whatever its own activity_type) is blocked if it overlaps, by
-// instructor + weekday + time, with an existing Editing-type event for that same
-// instructor — even on a different calendar date, as long as the weekday matches.
-// Editing entries are the only ones that create this recurring-weekday block;
-// no other activity_type participates on either side of this check.
-async function checkEditingBlockConflict(teacherId, date, startTime, endTime, excludeId) {
+// instructor + weekday + time, with a Class Schedule entry that's active (date-range-wise)
+// on the new event's date. Class Schedule is the single source of recurring editing blocks.
+// Exception: an Editing booking for the SAME track as the schedule entry isn't a conflict
+// against it — that's the legitimate booking the schedule window exists to allow (its own
+// day/date-range/time fit is already enforced separately by checkTimeWindow).
+async function checkEditingBlockConflict(teacherId, date, startTime, endTime, activityType, thesisTrack) {
+  const dow = dateToDayOfWeek(date);
   let sql = `
-    SELECT e.*, f.name AS teacher_name
-    FROM events e
-    JOIN faculty f ON e.teacher_id = f.id
-    WHERE e.teacher_id = $1
-      AND e.activity_type = 'Editing'
-      AND EXTRACT(DOW FROM e.date::date) = $2
-      AND e.start_time < $3
-      AND e.end_time > $4
+    SELECT cs.*, f.name AS teacher_name
+    FROM class_schedule cs
+    JOIN faculty f ON cs.teacher_id = f.id
+    WHERE cs.teacher_id = $1
+      AND cs.day_of_week = $2
+      AND cs.start_date <= $3 AND cs.end_date >= $3
+      AND cs.start_time < $4
+      AND cs.end_time > $5
   `;
-  const params = [teacherId, dateToDayOfWeek(date), endTime, startTime];
+  const params = [teacherId, dow, date, endTime, startTime];
 
-  if (excludeId != null) {
-    sql += ` AND e.id != $5`;
-    params.push(excludeId);
+  if (activityType === 'Editing' && thesisTrack) {
+    sql += ` AND cs.thesis_track != $6`;
+    params.push(thesisTrack);
   }
 
   const { rows } = await pool.query(sql, params);
-  return rows.map(formatEvent);
+  return rows;
 }
 
 function sessionHasStarted(date, startTime) {
@@ -257,34 +294,87 @@ function sessionHasStarted(date, startTime) {
   return new Date() >= sessionStart;
 }
 
-const THESIS_TRACKS = ['Capstone', 'Design Project', 'Feasibility Study', 'IRP', 'OJT', 'Systems'];
-
-async function getClassSchedule() {
-  const { rows } = await pool.query('SELECT thesis_track, day_of_week, start_time, end_time FROM class_schedule');
-  const byTrack = Object.fromEntries(rows.map(r => [r.thesis_track, r]));
-  return THESIS_TRACKS.map(track => byTrack[track] || {
-    thesis_track: track, day_of_week: null, start_time: null, end_time: null,
-  });
+function getTrackInitial(track) {
+  return track.charAt(0).toUpperCase();
 }
 
-async function upsertClassSchedule(thesisTrack, dayOfWeek, startTime, endTime) {
+// "Kirk Lile A. Ramirez" -> "KLAR" (title dropped, first letter of every remaining token)
+function getInitials(fullName) {
+  const withoutTitle = fullName.replace(/^(Dr\.|Engr\.)\s*/i, '');
+  return withoutTitle
+    .split(/\s+/)
+    .map(tok => tok.replace(/[^A-Za-z]/g, '').charAt(0))
+    .filter(Boolean)
+    .join('')
+    .toUpperCase();
+}
+
+async function getGroupCodePrefix(teacherId, thesisTrack) {
+  const { rows } = await pool.query('SELECT name FROM faculty WHERE id = $1', [teacherId]);
+  if (!rows.length) throw new Error('Teacher not found');
+  return getTrackInitial(thesisTrack) + getInitials(rows[0].name);
+}
+
+// Next unused sequence number for this instructor+track's group code, e.g. "CKLAR3"
+async function getNextGroupCode(teacherId, thesisTrack) {
+  const prefix = await getGroupCodePrefix(teacherId, thesisTrack);
+  const { rows } = await pool.query('SELECT group_number FROM events WHERE group_number LIKE $1', [prefix + '%']);
+  const re = new RegExp(`^${prefix}(\\d+)$`);
+  let max = 0;
+  for (const r of rows) {
+    const m = re.exec(r.group_number);
+    if (m) max = Math.max(max, parseInt(m[1], 10));
+  }
+  return prefix + (max + 1);
+}
+
+// Existing group codes already used for this instructor+track pairing, oldest first
+async function getExistingGroupCodes(teacherId, thesisTrack) {
+  const prefix = await getGroupCodePrefix(teacherId, thesisTrack);
+  const { rows } = await pool.query('SELECT DISTINCT group_number FROM events WHERE group_number LIKE $1', [prefix + '%']);
+  const re = new RegExp(`^${prefix}(\\d+)$`);
+  return rows
+    .map(r => r.group_number)
+    .filter(code => re.test(code))
+    .sort((a, b) => parseInt(re.exec(a)[1], 10) - parseInt(re.exec(b)[1], 10));
+}
+
+async function getClassSchedule() {
+  const { rows } = await pool.query(`
+    SELECT cs.*, f.name AS teacher_name
+    FROM class_schedule cs
+    JOIN faculty f ON cs.teacher_id = f.id
+    ORDER BY cs.thesis_track, f.last_name, cs.day_of_week
+  `);
+  return rows;
+}
+
+async function createClassSchedule({ teacher_id, thesis_track, day_of_week, start_time, end_time, start_date, end_date }) {
   const { rows } = await pool.query(
-    `INSERT INTO class_schedule (thesis_track, day_of_week, start_time, end_time)
-     VALUES ($1, $2, $3, $4)
-     ON CONFLICT (thesis_track) DO UPDATE SET day_of_week = $2, start_time = $3, end_time = $4
-     RETURNING thesis_track, day_of_week, start_time, end_time`,
-    [thesisTrack, dayOfWeek, startTime, endTime]
+    `INSERT INTO class_schedule (teacher_id, thesis_track, day_of_week, start_time, end_time, start_date, end_date)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [teacher_id, thesis_track, day_of_week, start_time, end_time, start_date, end_date]
   );
   return rows[0];
 }
 
-async function deleteClassSchedule(thesisTrack) {
-  await pool.query('DELETE FROM class_schedule WHERE thesis_track = $1', [thesisTrack]);
+async function updateClassSchedule(id, { teacher_id, thesis_track, day_of_week, start_time, end_time, start_date, end_date }) {
+  const { rows } = await pool.query(
+    `UPDATE class_schedule SET teacher_id=$1, thesis_track=$2, day_of_week=$3, start_time=$4, end_time=$5, start_date=$6, end_date=$7
+     WHERE id=$8 RETURNING *`,
+    [teacher_id, thesis_track, day_of_week, start_time, end_time, start_date, end_date, id]
+  );
+  return rows[0];
+}
+
+async function deleteClassScheduleById(id) {
+  await pool.query('DELETE FROM class_schedule WHERE id = $1', [id]);
 }
 
 module.exports = {
   pool, initDb, findConflicts, formatEvent, minutesToTime,
   checkTimeWindow, checkWeeklyTypeLimit, checkEditingBlockConflict, sessionHasStarted,
-  getClassSchedule, upsertClassSchedule, deleteClassSchedule,
+  getClassSchedule, createClassSchedule, updateClassSchedule, deleteClassScheduleById,
+  getNextGroupCode, getExistingGroupCodes,
   CONSULTATION_TYPES, THESIS_TRACKS, DOW_NAMES,
 };

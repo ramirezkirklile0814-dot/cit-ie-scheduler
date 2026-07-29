@@ -17,15 +17,16 @@ router.post('/', async (req, res) => {
       return res.json({ has_conflict: false, conflicts: [], window_error: null, weekly_limit_error: null, editing_block_error: null });
     }
 
+    const teacherId = Number(teacher_id);
     const excludeId = exclude_id != null ? Number(exclude_id) : null;
 
-    const conflicts = await findConflicts(date, st, et, Number(teacher_id), Number(group_number), excludeId);
-    const windowError = activity_type ? await checkTimeWindow(activity_type, thesis_track, date, st, et) : null;
+    const conflicts = await findConflicts(date, st, et, teacherId, group_number, excludeId);
+    const windowError = activity_type ? await checkTimeWindow(activity_type, thesis_track, teacherId, date, st, et) : null;
     const weeklyLimitError = activity_type
-      ? await checkWeeklyTypeLimit(date, activity_type, Number(teacher_id), Number(group_number), excludeId)
+      ? await checkWeeklyTypeLimit(date, activity_type, teacherId, group_number, excludeId)
       : null;
 
-    const editingBlockConflicts = await checkEditingBlockConflict(Number(teacher_id), date, st, et, excludeId);
+    const editingBlockConflicts = await checkEditingBlockConflict(teacherId, date, st, et, activity_type, thesis_track);
     const editingBlockError = editingBlockConflicts.length > 0
       ? `Conflict: instructor has an editing block for ${editingBlockConflicts[0].thesis_track} at this time.`
       : null;

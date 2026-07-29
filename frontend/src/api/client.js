@@ -38,8 +38,16 @@ export const checkConflict = (data) =>
 
 export const getClassSchedule = () => fetchJson(`${BASE}/class-schedule`);
 
-export const setClassSchedule = (thesisTrack, data) =>
-  fetchJson(`${BASE}/class-schedule/${encodeURIComponent(thesisTrack)}`, { method: 'PUT', body: JSON.stringify(data) });
+export const createClassSchedule = (data) =>
+  fetchJson(`${BASE}/class-schedule`, { method: 'POST', body: JSON.stringify(data) });
 
-export const clearClassSchedule = (thesisTrack) =>
-  fetchJson(`${BASE}/class-schedule/${encodeURIComponent(thesisTrack)}`, { method: 'DELETE' });
+export const updateClassSchedule = (id, data) =>
+  fetchJson(`${BASE}/class-schedule/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+
+export const deleteClassSchedule = (id) =>
+  fetchJson(`${BASE}/class-schedule/${id}`, { method: 'DELETE' });
+
+export function getGroups(teacherId, thesisTrack) {
+  const qs = new URLSearchParams({ teacher_id: teacherId, thesis_track: thesisTrack });
+  return fetchJson(`${BASE}/groups?${qs}`);
+}

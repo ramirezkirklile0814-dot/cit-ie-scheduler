@@ -1,6 +1,28 @@
 const express = require('express');
 const router = express.Router();
-const { getClassSchedule, upsertClassSchedule, deleteClassSchedule, THESIS_TRACKS } = require('../db');
+const { getClassSchedule, createClassSchedule, updateClassSchedule, deleteClassScheduleById, THESIS_TRACKS } = require('../db');
+
+function validate(body) {
+  const { teacher_id, thesis_track, day_of_week, start_time, end_time, start_date, end_date } = body;
+
+  if (!teacher_id || !thesis_track || day_of_week == null || start_time == null || end_time == null || !start_date || !end_date) {
+    return 'Missing required fields';
+  }
+  if (!THESIS_TRACKS.includes(thesis_track)) {
+    return 'Unknown thesis track';
+  }
+  const dow = Number(day_of_week);
+  if (dow < 0 || dow > 6) {
+    return 'day_of_week must be between 0 and 6';
+  }
+  if (Number(start_time) >= Number(end_time)) {
+    return 'start_time must be before end_time';
+  }
+  if (start_date > end_date) {
+    return 'start_date must be on or before end_date';
+  }
+  return null;
+}
 
 router.get('/', async (_req, res) => {
   try {
@@ -10,36 +32,42 @@ router.get('/', async (_req, res) => {
   }
 });
 
-router.put('/:thesis_track', async (req, res) => {
+router.post('/', async (req, res) => {
   try {
-    const { thesis_track } = req.params;
-    const { day_of_week, start_time, end_time } = req.body;
+    const error = validate(req.body);
+    if (error) return res.status(400).json({ error });
 
-    if (!THESIS_TRACKS.includes(thesis_track)) {
-      return res.status(400).json({ error: 'Unknown thesis track' });
-    }
-    if (day_of_week == null || start_time == null || end_time == null) {
-      return res.status(400).json({ error: 'Missing required fields' });
-    }
-    const dow = Number(day_of_week);
-    const st = Number(start_time);
-    const et = Number(end_time);
-    if (dow < 0 || dow > 6) {
-      return res.status(400).json({ error: 'day_of_week must be between 0 and 6' });
-    }
-    if (st >= et) {
-      return res.status(400).json({ error: 'start_time must be before end_time' });
-    }
-
-    res.json(await upsertClassSchedule(thesis_track, dow, st, et));
+    const { teacher_id, thesis_track, day_of_week, start_time, end_time, start_date, end_date } = req.body;
+    const created = await createClassSchedule({
+      teacher_id: Number(teacher_id), thesis_track, day_of_week: Number(day_of_week),
+      start_time: Number(start_time), end_time: Number(end_time), start_date, end_date,
+    });
+    res.status(201).json(created);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-router.delete('/:thesis_track', async (req, res) => {
+router.put('/:id', async (req, res) => {
   try {
-    await deleteClassSchedule(req.params.thesis_track);
+    const error = validate(req.body);
+    if (error) return res.status(400).json({ error });
+
+    const { teacher_id, thesis_track, day_of_week, start_time, end_time, start_date, end_date } = req.body;
+    const updated = await updateClassSchedule(Number(req.params.id), {
+      teacher_id: Number(teacher_id), thesis_track, day_of_week: Number(day_of_week),
+      start_time: Number(start_time), end_time: Number(end_time), start_date, end_date,
+    });
+    if (!updated) return res.status(404).json({ error: 'Class schedule entry not found' });
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete('/:id', async (req, res) => {
+  try {
+    await deleteClassScheduleById(Number(req.params.id));
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });

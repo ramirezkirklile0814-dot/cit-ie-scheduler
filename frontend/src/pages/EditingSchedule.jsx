@@ -1,40 +1,41 @@
 import { useState, useEffect, useCallback } from 'react';
 import * as api from '../api/client';
-import { THESIS_TRACKS, DOW_NAMES } from '../utils/time';
+import { THESIS_TRACKS, DOW_NAMES, TIME_OPTIONS } from '../utils/time';
 import FacultyFilter from '../components/FacultyFilter';
 
 const DOW_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Mon..Sat, Sun last
 
 export default function EditingSchedule({ faculty }) {
-  const [events, setEvents] = useState([]);
+  const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [teacherFilter, setTeacherFilter] = useState('');
   const [trackFilter, setTrackFilter] = useState('');
   const [dayFilter, setDayFilter] = useState('');
 
-  const fetchEvents = useCallback(async () => {
+  const fetchEntries = useCallback(async () => {
     try {
-      const data = await api.getEvents({ activity_type: 'Editing' });
-      setEvents(data);
+      const data = await api.getClassSchedule();
+      setEntries(data);
     } catch (err) {
-      console.error('Failed to fetch editing schedule', err);
+      console.error('Failed to fetch class schedule', err);
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => { fetchEvents(); }, [fetchEvents]);
+  useEffect(() => { fetchEntries(); }, [fetchEntries]);
 
-  const rows = events
-    .filter(ev => !teacherFilter || String(ev.teacher_id) === teacherFilter)
-    .filter(ev => !trackFilter || ev.thesis_track === trackFilter)
-    .map(ev => ({ ...ev, day_of_week: new Date(ev.date + 'T00:00:00').getDay() }))
-    .filter(ev => dayFilter === '' || ev.day_of_week === Number(dayFilter))
+  const rows = entries
+    .filter(e => !teacherFilter || String(e.teacher_id) === teacherFilter)
+    .filter(e => !trackFilter || e.thesis_track === trackFilter)
+    .filter(e => dayFilter === '' || e.day_of_week === Number(dayFilter))
     .sort((a, b) => {
       const dowDiff = DOW_ORDER.indexOf(a.day_of_week) - DOW_ORDER.indexOf(b.day_of_week);
       if (dowDiff !== 0) return dowDiff;
       return a.start_time - b.start_time;
     });
+
+  const timeLabel = v => TIME_OPTIONS.find(o => o.value === v)?.label ?? '';
 
   return (
     <div className="p-4 md:p-6">
@@ -74,21 +75,23 @@ export default function EditingSchedule({ faculty }) {
                 <th className="text-left px-4 py-2.5 font-semibold text-gray-600">Day</th>
                 <th className="text-left px-4 py-2.5 font-semibold text-gray-600">Start Time</th>
                 <th className="text-left px-4 py-2.5 font-semibold text-gray-600">End Time</th>
+                <th className="text-left px-4 py-2.5 font-semibold text-gray-600">Date Range</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((ev, i) => (
-                <tr key={ev.id} className={`border-b border-gray-100 ${i % 2 === 0 ? 'bg-white' : 'bg-gray-50/50'}`}>
-                  <td className="px-4 py-2.5 text-gray-800">{ev.teacher_name}</td>
-                  <td className="px-4 py-2.5 text-gray-800">{ev.thesis_track}</td>
-                  <td className="px-4 py-2.5 text-gray-800">{DOW_NAMES[ev.day_of_week]}</td>
-                  <td className="px-4 py-2.5 text-gray-600">{ev.start_time_str}</td>
-                  <td className="px-4 py-2.5 text-gray-600">{ev.end_time_str}</td>
+              {rows.map((e, i) => (
+                <tr key={e.id} className={`border-b border-gray-100 ${i % 2 === 0 ? 'bg-white' : 'bg-gray-50/50'}`}>
+                  <td className="px-4 py-2.5 text-gray-800">{e.teacher_name}</td>
+                  <td className="px-4 py-2.5 text-gray-800">{e.thesis_track}</td>
+                  <td className="px-4 py-2.5 text-gray-800">{DOW_NAMES[e.day_of_week]}</td>
+                  <td className="px-4 py-2.5 text-gray-600">{timeLabel(e.start_time)}</td>
+                  <td className="px-4 py-2.5 text-gray-600">{timeLabel(e.end_time)}</td>
+                  <td className="px-4 py-2.5 text-gray-500 text-xs">{e.start_date} – {e.end_date}</td>
                 </tr>
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-gray-400">No editing blocks scheduled.</td>
+                  <td colSpan={6} className="py-12 text-center text-gray-400">No editing blocks scheduled.</td>
                 </tr>
               )}
             </tbody>

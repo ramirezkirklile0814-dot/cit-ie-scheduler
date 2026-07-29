@@ -195,6 +195,7 @@ export default function App() {
         {showClassSchedule && (
           <ClassScheduleSettings
             schedule={classSchedule}
+            faculty={faculty}
             onClose={() => setShowClassSchedule(false)}
             onChange={refreshClassSchedule}
           />

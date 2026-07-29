@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  TIME_OPTIONS, THESIS_TRACKS, ACTIVITY_TYPES, STATUS_OPTIONS, DOW_NAMES,
+  TIME_OPTIONS, THESIS_TRACKS, ACTIVITY_TYPES, STATUS_OPTIONS, DOW_NAMES, NEW_GROUP_SENTINEL,
   CONSULTATION_WINDOW_START, CONSULTATION_WINDOW_END,
 } from '../utils/time';
 import * as api from '../api/client';
@@ -35,7 +35,7 @@ export default function EventForm({ event, faculty, classSchedule = [], onClose,
           thesis_track: event.thesis_track,
           activity_type: event.activity_type,
           teacher_id: String(event.teacher_id),
-          group_number: String(event.group_number),
+          group_number: event.group_number,
           session_name: event.session_name || '',
           notes: event.notes || '',
           status: event.status || '',
@@ -47,6 +47,7 @@ export default function EventForm({ event, faculty, classSchedule = [], onClose,
   const [checking, setChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [groupOptions, setGroupOptions] = useState({ existing: [], next_code: '' });
   const debounceRef = useRef(null);
 
   const runConflictCheck = useCallback(async (f) => {
@@ -66,7 +67,7 @@ export default function EventForm({ event, faculty, classSchedule = [], onClose,
         start_time: Number(start_time),
         end_time: Number(end_time),
         teacher_id: Number(teacher_id),
-        group_number: Number(group_number),
+        group_number,
         activity_type,
         thesis_track,
         exclude_id: event?.id ?? null,
@@ -85,6 +86,17 @@ export default function EventForm({ event, faculty, classSchedule = [], onClose,
     debounceRef.current = setTimeout(() => runConflictCheck(form), 450);
     return () => clearTimeout(debounceRef.current);
   }, [form, runConflictCheck]);
+
+  // Group codes are derived from the selected teacher + track, so refetch whenever either changes
+  useEffect(() => {
+    if (form.teacher_id && form.thesis_track) {
+      api.getGroups(form.teacher_id, form.thesis_track)
+        .then(setGroupOptions)
+        .catch(() => setGroupOptions({ existing: [], next_code: '' }));
+    } else {
+      setGroupOptions({ existing: [], next_code: '' });
+    }
+  }, [form.teacher_id, form.thesis_track]);
 
   const set = (field, value) => setForm(prev => ({ ...prev, [field]: value }));
 
@@ -109,7 +121,7 @@ export default function EventForm({ event, faculty, classSchedule = [], onClose,
         thesis_track,
         activity_type,
         teacher_id: Number(teacher_id),
-        group_number: Number(group_number),
+        group_number,
         session_name: form.session_name || null,
         notes: form.notes || null,
         status: form.status || null,
@@ -127,9 +139,15 @@ export default function EventForm({ event, faculty, classSchedule = [], onClose,
     }
   };
 
-  const editingClass = form.activity_type === 'Editing'
-    ? classSchedule.find(c => c.thesis_track === form.thesis_track && c.start_time != null)
-    : null;
+  // This instructor's Class Schedule entries for the selected track (there can be several,
+  // e.g. different semester date ranges) — pick the one active on the selected date, else
+  // fall back to the first for the "class meets..." hint before a date is chosen.
+  const teacherTrackSchedules = form.activity_type === 'Editing' && form.teacher_id && form.thesis_track
+    ? classSchedule.filter(c => String(c.teacher_id) === form.teacher_id && c.thesis_track === form.thesis_track)
+    : [];
+  const editingClass = form.date
+    ? teacherTrackSchedules.find(c => form.date >= c.start_date && form.date <= c.end_date) || teacherTrackSchedules[0]
+    : teacherTrackSchedules[0];
 
   let windowStart = null;
   let windowEnd = null;
@@ -168,14 +186,15 @@ export default function EventForm({ event, faculty, classSchedule = [], onClose,
                 className="input"
                 required
               />
-              {form.activity_type === 'Editing' && form.thesis_track && (
+              {form.activity_type === 'Editing' && form.thesis_track && form.teacher_id && (
                 editingClass ? (
                   <p className="text-xs text-gray-500 mt-1">
-                    {form.thesis_track} meets {DOW_NAMES[editingClass.day_of_week]}s, {editingClass.start_time != null && TIME_OPTIONS.find(o => o.value === editingClass.start_time)?.label}–{TIME_OPTIONS.find(o => o.value === editingClass.end_time)?.label}.
+                    Meets {DOW_NAMES[editingClass.day_of_week]}s, {TIME_OPTIONS.find(o => o.value === editingClass.start_time)?.label}–{TIME_OPTIONS.find(o => o.value === editingClass.end_time)?.label}
+                    {' '}({editingClass.start_date} to {editingClass.end_date}).
                   </p>
                 ) : (
                   <p className="text-xs text-amber-600 mt-1">
-                    No class schedule set for {form.thesis_track} yet — set it in Class Schedule before booking.
+                    No class schedule set for this instructor's {form.thesis_track} yet — set it in Class Schedule before booking.
                   </p>
                 )
               )}
@@ -217,11 +236,23 @@ export default function EventForm({ event, faculty, classSchedule = [], onClose,
               </select>
             </Field>
 
-            <Field label="Group Number *">
-              <select value={form.group_number} onChange={e => set('group_number', e.target.value)} className="input" required>
+            <Field label="Group *">
+              <select
+                value={form.group_number}
+                onChange={e => set('group_number', e.target.value)}
+                className="input"
+                required
+                disabled={!form.teacher_id || !form.thesis_track}
+              >
                 <option value="">-- Select Group --</option>
-                {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>Group {n}</option>)}
+                {groupOptions.existing.map(code => <option key={code} value={code}>{code}</option>)}
+                {groupOptions.next_code && (
+                  <option value={NEW_GROUP_SENTINEL}>+ New Group ({groupOptions.next_code})</option>
+                )}
               </select>
+              {(!form.teacher_id || !form.thesis_track) && (
+                <p className="text-xs text-gray-400 mt-1">Pick a teacher and thesis track first — the group code is generated from both.</p>
+              )}
             </Field>
 
             <Field label="Session Name">

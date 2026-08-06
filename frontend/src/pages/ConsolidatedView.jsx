@@ -213,7 +213,7 @@ function EventChip({ event, onClick }) {
   return (
     <div
       onClick={onClick}
-      title={`${event.teacher_name}\n${event.start_time_str}–${event.end_time_str}\n${event.thesis_track} | ${event.activity_type} | Group ${event.group_number}${event.session_name ? '\n' + event.session_name : ''}`}
+      title={`${event.teacher_name}\n${event.start_time_str}–${event.end_time_str}\n${event.thesis_track} | ${event.activity_type} | Group ${event.group_number} | ${event.approval_status}${event.session_name ? '\n' + event.session_name : ''}`}
       className={`px-1.5 py-1 rounded border cursor-pointer hover:opacity-80 transition-opacity text-xs leading-tight ${
         event.has_conflict
           ? 'bg-red-100 text-red-800 border-red-400'
@@ -221,6 +221,7 @@ function EventChip({ event, onClick }) {
       }`}
     >
       <div className="font-semibold truncate">
+        {event.approval_status === 'Not Approved' && '⏳ '}
         {event.status === 'Done' && '✓ '}
         {event.status === 'No Show' && '✗ '}
         {event.start_time_str}–{event.end_time_str}

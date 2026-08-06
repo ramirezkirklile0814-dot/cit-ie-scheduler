@@ -156,13 +156,14 @@ export default function CalendarDashboard({ faculty, refreshKey, onEdit, onRefre
                           <div
                             key={ev.id}
                             onClick={e => { e.stopPropagation(); setDetailEvent(ev); }}
-                            title={`${ev.teacher_name} · ${ev.start_time_str}–${ev.end_time_str} · ${ev.thesis_track} · Group ${ev.group_number}`}
+                            title={`${ev.teacher_name} · ${ev.start_time_str}–${ev.end_time_str} · ${ev.thesis_track} · Group ${ev.group_number} · ${ev.approval_status}`}
                             className={`text-xs px-1.5 py-0.5 rounded border truncate cursor-pointer hover:opacity-80 transition-opacity ${
                               ev.has_conflict
                                 ? 'bg-red-100 text-red-800 border-red-400'
                                 : `${style.chip}`
                             }`}
                           >
+                            {ev.approval_status === 'Not Approved' && '⏳ '}
                             {ev.status === 'Done' && '✓ '}
                             {ev.status === 'No Show' && '✗ '}
                             {ev.start_time_str} {ev.teacher_name.split(' ').at(-1)}
@@ -242,6 +243,13 @@ function EventCard({ event, onEdit, onDelete }) {
               {TRACK_ABBR[event.thesis_track] || event.thesis_track}
             </span>
             <span className="text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 border border-gray-200">G{event.group_number}</span>
+            <span className={`text-xs px-1.5 py-0.5 rounded border ${
+              event.approval_status === 'Approved'
+                ? 'bg-green-100 text-green-700 border-green-300'
+                : 'bg-amber-100 text-amber-700 border-amber-300'
+            }`}>
+              {event.approval_status || 'Not Approved'}
+            </span>
           </div>
           {event.session_name && <div className="text-xs italic text-gray-400 mt-1 truncate">{event.session_name}</div>}
           {event.has_conflict && <div className="text-xs text-red-600 font-medium mt-1">⚠ Conflict</div>}

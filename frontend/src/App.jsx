@@ -5,7 +5,6 @@ import ConsolidatedView from './pages/ConsolidatedView';
 import EditingSchedule from './pages/EditingSchedule';
 import EventForm from './components/EventForm';
 import ClassScheduleSettings from './components/ClassScheduleSettings';
-import FacultyEmailSettings from './components/FacultyEmailSettings';
 import Login from './pages/Login';
 import * as api from './api/client';
 
@@ -15,7 +14,6 @@ export default function App() {
   const [classSchedule, setClassSchedule] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [showClassSchedule, setShowClassSchedule] = useState(false);
-  const [showFacultyEmails, setShowFacultyEmails] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -137,13 +135,6 @@ export default function App() {
                 Class Schedule
               </button>
               <button
-                onClick={() => setShowFacultyEmails(true)}
-                className="px-3 py-2 text-sm text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
-                title="Set faculty emails for booking notifications"
-              >
-                Faculty Emails
-              </button>
-              <button
                 onClick={() => { setEditingEvent(null); setShowForm(true); }}
                 className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 active:bg-blue-800 transition-colors flex items-center gap-1.5"
               >
@@ -214,14 +205,6 @@ export default function App() {
           />
         )}
 
-        {/* Faculty Email Settings Modal */}
-        {showFacultyEmails && (
-          <FacultyEmailSettings
-            faculty={faculty}
-            onClose={() => setShowFacultyEmails(false)}
-            onChange={refreshFaculty}
-          />
-        )}
       </div>
     </Router>
   );

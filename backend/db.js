@@ -55,6 +55,7 @@ async function initDb() {
       session_name TEXT,
       notes TEXT,
       status TEXT CHECK(status IN ('Done','No Show')),
+      approval_status TEXT NOT NULL DEFAULT 'Not Approved' CHECK(approval_status IN ('Approved','Not Approved')),
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       CHECK(start_time < end_time)
     );
@@ -67,9 +68,19 @@ async function initDb() {
   // Additive migrations for databases created before these columns existed
   await pool.query(`ALTER TABLE faculty ADD COLUMN IF NOT EXISTS last_name TEXT`);
   await pool.query(`ALTER TABLE faculty ADD COLUMN IF NOT EXISTS first_name TEXT`);
-  await pool.query(`ALTER TABLE faculty ADD COLUMN IF NOT EXISTS email TEXT`);
+  // Email notifications were tried and dropped in favor of an in-app approval status instead.
+  await pool.query(`ALTER TABLE faculty DROP COLUMN IF EXISTS email`);
   await pool.query(`ALTER TABLE events ADD COLUMN IF NOT EXISTS notes TEXT`);
   await pool.query(`ALTER TABLE events ADD COLUMN IF NOT EXISTS status TEXT`);
+  await pool.query(`ALTER TABLE events ADD COLUMN IF NOT EXISTS approval_status TEXT DEFAULT 'Not Approved'`);
+  await pool.query(`UPDATE events SET approval_status = 'Not Approved' WHERE approval_status IS NULL`);
+  await pool.query(`ALTER TABLE events ALTER COLUMN approval_status SET NOT NULL`);
+  await pool.query(`
+    DO $$ BEGIN
+      ALTER TABLE events ADD CONSTRAINT events_approval_status_check CHECK(approval_status IN ('Approved','Not Approved'));
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END $$;
+  `);
 
   // group_number used to be an INTEGER capped 1-5; it's now a generated
   // [TrackInitial][AdviserInitials][sequence] code (e.g. "CKLAR1") with no cap.
@@ -362,18 +373,10 @@ async function deleteClassScheduleById(id) {
   await pool.query('DELETE FROM class_schedule WHERE id = $1', [id]);
 }
 
-async function updateFacultyEmail(id, email) {
-  const { rows } = await pool.query(
-    'UPDATE faculty SET email = $1 WHERE id = $2 RETURNING id, name, email',
-    [email || null, id]
-  );
-  return rows[0];
-}
-
 module.exports = {
   pool, initDb, findConflicts, formatEvent, minutesToTime,
   checkTimeWindow, checkWeeklyTypeLimit, checkEditingBlockConflict, sessionHasStarted,
   getClassSchedule, createClassSchedule, updateClassSchedule, deleteClassScheduleById,
-  getNextGroupCode, getExistingGroupCodes, updateFacultyEmail,
+  getNextGroupCode, getExistingGroupCodes,
   CONSULTATION_TYPES, THESIS_TRACKS,
 };

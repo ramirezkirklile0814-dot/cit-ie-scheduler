@@ -5,9 +5,9 @@ const {
   checkTimeWindow, checkWeeklyTypeLimit, checkEditingBlockConflict, sessionHasStarted,
   getNextGroupCode,
 } = require('../db');
-const { sendBookingNotification } = require('../mailer');
 
 const NEW_GROUP_SENTINEL = '__new__';
+const APPROVAL_STATUSES = ['Approved', 'Not Approved'];
 
 async function withConflicts(event) {
   const conflicts = await findConflicts(
@@ -67,7 +67,7 @@ router.get('/', async (req, res) => {
 
 router.post('/', async (req, res) => {
   try {
-    const { date, start_time, end_time, thesis_track, activity_type, teacher_id, group_number, session_name, notes, status } = req.body;
+    const { date, start_time, end_time, thesis_track, activity_type, teacher_id, group_number, session_name, notes, status, approval_status } = req.body;
 
     if (!date || start_time == null || end_time == null || !thesis_track || !activity_type || !teacher_id || !group_number) {
       return res.status(400).json({ error: 'Missing required fields' });
@@ -99,23 +99,24 @@ router.post('/', async (req, res) => {
     if (status && !['Done', 'No Show'].includes(status)) {
       return res.status(400).json({ error: 'Status must be "Done" or "No Show"' });
     }
+    if (approval_status && !APPROVAL_STATUSES.includes(approval_status)) {
+      return res.status(400).json({ error: 'Approval status must be "Approved" or "Not Approved"' });
+    }
 
     const { rows } = await pool.query(
-      `INSERT INTO events (date, start_time, end_time, thesis_track, activity_type, teacher_id, group_number, session_name, notes, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+      `INSERT INTO events (date, start_time, end_time, thesis_track, activity_type, teacher_id, group_number, session_name, notes, status, approval_status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
       [date, st, et, thesis_track, activity_type,
-       teacherId, resolvedGroup, session_name || null, notes || null, status || null]
+       teacherId, resolvedGroup, session_name || null, notes || null, status || null, approval_status || 'Not Approved']
     );
 
     const newId = rows[0].id;
     const { rows: created } = await pool.query(
-      `SELECT e.*, f.name AS teacher_name, f.email AS teacher_email FROM events e JOIN faculty f ON e.teacher_id = f.id WHERE e.id = $1`,
+      `SELECT e.*, f.name AS teacher_name FROM events e JOIN faculty f ON e.teacher_id = f.id WHERE e.id = $1`,
       [newId]
     );
 
-    const enriched = await withConflicts(created[0]);
-    sendBookingNotification({ ...enriched, teacher_email: created[0].teacher_email });
-    res.status(201).json(enriched);
+    res.status(201).json(await withConflicts(created[0]));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -124,7 +125,7 @@ router.post('/', async (req, res) => {
 router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { date, start_time, end_time, thesis_track, activity_type, teacher_id, group_number, session_name, notes, status } = req.body;
+    const { date, start_time, end_time, thesis_track, activity_type, teacher_id, group_number, session_name, notes, status, approval_status } = req.body;
 
     if (!date || start_time == null || end_time == null || !thesis_track || !activity_type || !teacher_id || !group_number) {
       return res.status(400).json({ error: 'Missing required fields' });
@@ -162,12 +163,16 @@ router.put('/:id', async (req, res) => {
     if (status && !['Done', 'No Show'].includes(status)) {
       return res.status(400).json({ error: 'Status must be "Done" or "No Show"' });
     }
+    if (approval_status && !APPROVAL_STATUSES.includes(approval_status)) {
+      return res.status(400).json({ error: 'Approval status must be "Approved" or "Not Approved"' });
+    }
 
     await pool.query(
       `UPDATE events SET date=$1, start_time=$2, end_time=$3, thesis_track=$4, activity_type=$5,
-        teacher_id=$6, group_number=$7, session_name=$8, notes=$9, status=$10 WHERE id=$11`,
+        teacher_id=$6, group_number=$7, session_name=$8, notes=$9, status=$10, approval_status=$11 WHERE id=$12`,
       [date, st, et, thesis_track, activity_type,
-       teacherId, resolvedGroup, session_name || null, notes || null, status || null, Number(id)]
+       teacherId, resolvedGroup, session_name || null, notes || null, status || null,
+       approval_status || current.approval_status || 'Not Approved', Number(id)]
     );
 
     const { rows: updated } = await pool.query(

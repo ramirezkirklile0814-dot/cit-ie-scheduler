@@ -29,6 +29,18 @@ export default function EventDetailModal({ event, onClose, onEdit, onDelete }) {
           <Row label="Time" value={`${event.start_time_str} – ${event.end_time_str}`} />
           <Row label="Group" value={`Group ${event.group_number}`} />
           {event.session_name && <Row label="Session" value={event.session_name} />}
+          <Row
+            label="Approval"
+            value={
+              <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${
+                event.approval_status === 'Approved'
+                  ? 'bg-green-100 text-green-800 border-green-300'
+                  : 'bg-amber-100 text-amber-800 border-amber-300'
+              }`}>
+                {event.approval_status || 'Not Approved'}
+              </span>
+            }
+          />
           {event.status && (
             <Row
               label="Status"

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  TIME_OPTIONS, THESIS_TRACKS, ACTIVITY_TYPES, STATUS_OPTIONS, NEW_GROUP_SENTINEL,
+  TIME_OPTIONS, THESIS_TRACKS, ACTIVITY_TYPES, STATUS_OPTIONS, APPROVAL_STATUSES, NEW_GROUP_SENTINEL,
   CONSULTATION_WINDOW_START, CONSULTATION_WINDOW_END,
 } from '../utils/time';
 import * as api from '../api/client';
@@ -16,6 +16,7 @@ const EMPTY_FORM = {
   session_name: '',
   notes: '',
   status: '',
+  approval_status: 'Not Approved',
 };
 
 function sessionHasStarted(date, startTime) {
@@ -39,6 +40,7 @@ export default function EventForm({ event, faculty, classSchedule = [], onClose,
           session_name: event.session_name || '',
           notes: event.notes || '',
           status: event.status || '',
+          approval_status: event.approval_status || 'Not Approved',
         }
       : EMPTY_FORM
   );
@@ -125,6 +127,7 @@ export default function EventForm({ event, faculty, classSchedule = [], onClose,
         session_name: form.session_name || null,
         notes: form.notes || null,
         status: form.status || null,
+        approval_status: form.approval_status,
       };
       if (event?.id) {
         await api.updateEvent(event.id, payload);
@@ -263,6 +266,12 @@ export default function EventForm({ event, faculty, classSchedule = [], onClose,
                 placeholder="Optional description"
                 className="input"
               />
+            </Field>
+
+            <Field label="Approval *">
+              <select value={form.approval_status} onChange={e => set('approval_status', e.target.value)} className="input" required>
+                {APPROVAL_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+              </select>
             </Field>
 
             {event && (

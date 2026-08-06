@@ -51,3 +51,6 @@ export function getGroups(teacherId, thesisTrack) {
   const qs = new URLSearchParams({ teacher_id: teacherId, thesis_track: thesisTrack });
   return fetchJson(`${BASE}/groups?${qs}`);
 }
+
+export const updateFacultyEmail = (id, email) =>
+  fetchJson(`${BASE}/faculty/${id}/email`, { method: 'PUT', body: JSON.stringify({ email }) });

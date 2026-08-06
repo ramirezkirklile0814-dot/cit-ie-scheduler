@@ -5,6 +5,7 @@ const {
   checkTimeWindow, checkWeeklyTypeLimit, checkEditingBlockConflict, sessionHasStarted,
   getNextGroupCode,
 } = require('../db');
+const { sendBookingNotification } = require('../mailer');
 
 const NEW_GROUP_SENTINEL = '__new__';
 
@@ -108,11 +109,13 @@ router.post('/', async (req, res) => {
 
     const newId = rows[0].id;
     const { rows: created } = await pool.query(
-      `SELECT e.*, f.name AS teacher_name FROM events e JOIN faculty f ON e.teacher_id = f.id WHERE e.id = $1`,
+      `SELECT e.*, f.name AS teacher_name, f.email AS teacher_email FROM events e JOIN faculty f ON e.teacher_id = f.id WHERE e.id = $1`,
       [newId]
     );
 
-    res.status(201).json(await withConflicts(created[0]));
+    const enriched = await withConflicts(created[0]);
+    sendBookingNotification({ ...enriched, teacher_email: created[0].teacher_email });
+    res.status(201).json(enriched);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

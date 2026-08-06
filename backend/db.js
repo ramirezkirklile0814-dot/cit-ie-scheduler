@@ -67,6 +67,7 @@ async function initDb() {
   // Additive migrations for databases created before these columns existed
   await pool.query(`ALTER TABLE faculty ADD COLUMN IF NOT EXISTS last_name TEXT`);
   await pool.query(`ALTER TABLE faculty ADD COLUMN IF NOT EXISTS first_name TEXT`);
+  await pool.query(`ALTER TABLE faculty ADD COLUMN IF NOT EXISTS email TEXT`);
   await pool.query(`ALTER TABLE events ADD COLUMN IF NOT EXISTS notes TEXT`);
   await pool.query(`ALTER TABLE events ADD COLUMN IF NOT EXISTS status TEXT`);
 
@@ -361,10 +362,18 @@ async function deleteClassScheduleById(id) {
   await pool.query('DELETE FROM class_schedule WHERE id = $1', [id]);
 }
 
+async function updateFacultyEmail(id, email) {
+  const { rows } = await pool.query(
+    'UPDATE faculty SET email = $1 WHERE id = $2 RETURNING id, name, email',
+    [email || null, id]
+  );
+  return rows[0];
+}
+
 module.exports = {
   pool, initDb, findConflicts, formatEvent, minutesToTime,
   checkTimeWindow, checkWeeklyTypeLimit, checkEditingBlockConflict, sessionHasStarted,
   getClassSchedule, createClassSchedule, updateClassSchedule, deleteClassScheduleById,
-  getNextGroupCode, getExistingGroupCodes,
+  getNextGroupCode, getExistingGroupCodes, updateFacultyEmail,
   CONSULTATION_TYPES, THESIS_TRACKS,
 };

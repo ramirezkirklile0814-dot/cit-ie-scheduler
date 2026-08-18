@@ -1,11 +1,17 @@
 import { useState } from 'react';
-import { TIME_OPTIONS, THESIS_TRACKS } from '../utils/time';
+import { TIME_OPTIONS, THESIS_TRACKS, DOW_ABBR } from '../utils/time';
 import * as api from '../api/client';
 
+const DOW_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Mon..Sat, Sun last
+
 const EMPTY_FORM = {
-  teacher_id: '', thesis_track: '',
+  teacher_id: '', thesis_track: '', days_of_week: [],
   start_time: '', end_time: '', start_date: '', end_date: '',
 };
+
+function formatDays(days) {
+  return DOW_ORDER.filter(d => days.includes(d)).map(d => DOW_ABBR[d]).join(', ');
+}
 
 export default function ClassScheduleSettings({ schedule, faculty, onClose, onChange }) {
   const [formOpen, setFormOpen] = useState(false); // false | 'new' | entry id
@@ -14,6 +20,15 @@ export default function ClassScheduleSettings({ schedule, faculty, onClose, onCh
   const [error, setError] = useState('');
 
   const set = (field, value) => setForm(prev => ({ ...prev, [field]: value }));
+
+  const toggleDay = (d) => {
+    setForm(prev => ({
+      ...prev,
+      days_of_week: prev.days_of_week.includes(d)
+        ? prev.days_of_week.filter(x => x !== d)
+        : [...prev.days_of_week, d],
+    }));
+  };
 
   const startAdd = () => {
     setForm(EMPTY_FORM);
@@ -25,6 +40,7 @@ export default function ClassScheduleSettings({ schedule, faculty, onClose, onCh
     setForm({
       teacher_id: String(entry.teacher_id),
       thesis_track: entry.thesis_track,
+      days_of_week: entry.days_of_week,
       start_time: String(entry.start_time),
       end_time: String(entry.end_time),
       start_date: entry.start_date,
@@ -41,9 +57,9 @@ export default function ClassScheduleSettings({ schedule, faculty, onClose, onCh
   };
 
   const handleSave = async () => {
-    const { teacher_id, thesis_track, start_time, end_time, start_date, end_date } = form;
-    if (!teacher_id || !thesis_track || start_time === '' || end_time === '' || !start_date || !end_date) {
-      setError('Please fill in all fields.');
+    const { teacher_id, thesis_track, days_of_week, start_time, end_time, start_date, end_date } = form;
+    if (!teacher_id || !thesis_track || days_of_week.length === 0 || start_time === '' || end_time === '' || !start_date || !end_date) {
+      setError('Please fill in all fields, including at least one day of the week.');
       return;
     }
     if (Number(start_time) >= Number(end_time)) {
@@ -60,6 +76,7 @@ export default function ClassScheduleSettings({ schedule, faculty, onClose, onCh
       const payload = {
         teacher_id: Number(teacher_id),
         thesis_track,
+        days_of_week,
         start_time: Number(start_time),
         end_time: Number(end_time),
         start_date,
@@ -100,9 +117,9 @@ export default function ClassScheduleSettings({ schedule, faculty, onClose, onCh
             <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
           </div>
           <p className="text-sm text-gray-500 mb-5">
-            Each instructor's official class hours per track, applying every day of the week within a
-            semester date range. Editing sessions can only be booked within these hours, and this schedule
-            also blocks other bookings for that instructor at overlapping times.
+            Each instructor's official class hours per track, recurring on the selected days of the week
+            within a semester date range. Editing sessions can only be booked within these hours, and this
+            schedule also blocks other bookings for that instructor at overlapping times.
           </p>
 
           <div className="space-y-2 mb-4">
@@ -114,7 +131,7 @@ export default function ClassScheduleSettings({ schedule, faculty, onClose, onCh
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-gray-800">{entry.thesis_track} — {entry.teacher_name}</div>
                   <div className="text-xs text-gray-500 mt-0.5">
-                    Daily, {TIME_OPTIONS.find(o => o.value === entry.start_time)?.label}–{TIME_OPTIONS.find(o => o.value === entry.end_time)?.label}
+                    {formatDays(entry.days_of_week)}, {TIME_OPTIONS.find(o => o.value === entry.start_time)?.label}–{TIME_OPTIONS.find(o => o.value === entry.end_time)?.label}
                     {' · '}{entry.start_date} to {entry.end_date}
                   </div>
                 </div>
@@ -139,6 +156,27 @@ export default function ClassScheduleSettings({ schedule, faculty, onClose, onCh
                   {faculty.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </select>
               </div>
+
+              <div>
+                <label className="block text-xs text-gray-500 mb-1">Days of week</label>
+                <div className="flex gap-1.5 flex-wrap">
+                  {DOW_ORDER.map(d => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => toggleDay(d)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${
+                        form.days_of_week.includes(d)
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-100'
+                      }`}
+                    >
+                      {DOW_ABBR[d]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <select value={form.start_time} onChange={e => set('start_time', e.target.value)} className="cs-input">
                   <option value="">Start --</option>

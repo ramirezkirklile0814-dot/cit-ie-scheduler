@@ -1,9 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   TIME_OPTIONS, THESIS_TRACKS, ACTIVITY_TYPES, STATUS_OPTIONS, APPROVAL_STATUSES, NEW_GROUP_SENTINEL,
-  CONSULTATION_WINDOW_START, CONSULTATION_WINDOW_END,
+  CONSULTATION_WINDOW_START, CONSULTATION_WINDOW_END, DOW_ABBR,
 } from '../utils/time';
 import * as api from '../api/client';
+
+const DOW_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Mon..Sat, Sun last
+
+function formatDays(days) {
+  return DOW_ORDER.filter(d => days.includes(d)).map(d => DOW_ABBR[d]).join(', ');
+}
 
 const EMPTY_FORM = {
   date: '',
@@ -192,7 +198,7 @@ export default function EventForm({ event, faculty, classSchedule = [], onClose,
               {form.activity_type === 'Editing' && form.thesis_track && form.teacher_id && (
                 editingClass ? (
                   <p className="text-xs text-gray-500 mt-1">
-                    Available daily, {TIME_OPTIONS.find(o => o.value === editingClass.start_time)?.label}–{TIME_OPTIONS.find(o => o.value === editingClass.end_time)?.label}
+                    {formatDays(editingClass.days_of_week)}, {TIME_OPTIONS.find(o => o.value === editingClass.start_time)?.label}–{TIME_OPTIONS.find(o => o.value === editingClass.end_time)?.label}
                     {' '}({editingClass.start_date} to {editingClass.end_date}).
                   </p>
                 ) : (

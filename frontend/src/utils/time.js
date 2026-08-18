@@ -51,6 +51,9 @@ export const APPROVAL_STATUSES = ['Approved', 'Not Approved'];
 // Sent as group_number when the user wants a fresh group code auto-assigned server-side
 export const NEW_GROUP_SENTINEL = '__new__';
 
+export const DOW_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const DOW_ABBR = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
 export const TRACK_ABBR = {
   'Design Project': 'DP',
   'Capstone': 'Cap',
